@@ -13,6 +13,10 @@ export interface TelegramUpdate {
     chat: { id: number; type: string };
     from?: { id: number; username?: string };
     text?: string;
+    reply_to_message?: {
+      message_id: number;
+      text?: string;
+    };
   };
 }
 
@@ -76,8 +80,21 @@ export async function handleTelegramWebhook(params: {
   params.state.seenMessageKeys.add(dedupeKey);
 
   const fetchFn = params.fetchFn || fetch;
-  const sendReply = async (replyText: string) => {
+  const sendReply = async (replyText: string, cardImageUrl?: string) => {
     if (!params.botToken) return;
+    if (cardImageUrl) {
+      const photoRes = await fetchFn(`https://api.telegram.org/bot${params.botToken}/sendPhoto`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: chatId,
+          photo: cardImageUrl,
+          caption: replyText,
+          reply_to_message_id: msg.message_id,
+        }),
+      });
+      if (photoRes.ok) return;
+    }
     await fetchFn(`https://api.telegram.org/bot${params.botToken}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -90,42 +107,57 @@ export async function handleTelegramWebhook(params: {
     });
   };
 
-  // Admin commands
+  let targetText = text;
+  let explicitCheck = false;
+
+  // Admin & /check commands
   if (text.startsWith("/")) {
-    const senderId = msg.from?.id;
-    const admins = params.adminIds || [];
-    if (admins.length > 0 && (!senderId || !admins.includes(senderId))) {
-      return { status: "ignored_non_admin_command" };
-    }
-    const [cmd, arg] = text.split(/\s+/);
-    if (cmd === "/on") {
-      params.state.enabled = true;
-      await sendReply("Receipts group monitoring enabled.");
-      return { status: "admin_on" };
-    }
-    if (cmd === "/off") {
-      params.state.enabled = false;
-      await sendReply("Receipts group monitoring paused.");
-      return { status: "admin_off" };
-    }
-    if (cmd === "/budget") {
-      const next = Number(arg);
-      if (Number.isFinite(next) && next > 0 && next <= 3.0) {
-        params.state.perCheckBudgetUsd = next;
-        await sendReply(`Per-check x402 budget set to $${next.toFixed(3)}.`);
-        return { status: "admin_budget_updated" };
+    const [rawCmd, ...restParts] = text.split(/\s+/);
+    const cmd = rawCmd.split("@")[0].toLowerCase();
+    const arg = restParts.join(" ").trim();
+
+    if (cmd === "/check") {
+      explicitCheck = true;
+      targetText = arg || (msg.reply_to_message?.text || "").trim();
+      if (!targetText) {
+        await sendReply("Reply to a post with /check or paste claims after /check.");
+        return { status: "ignored_not_checkable" };
       }
-      await sendReply(`Current per-check x402 budget: $${params.state.perCheckBudgetUsd.toFixed(3)}.`);
-      return { status: "admin_budget_read" };
+    } else {
+      const senderId = msg.from?.id;
+      const admins = params.adminIds || [];
+      if (admins.length > 0 && (!senderId || !admins.includes(senderId))) {
+        return { status: "ignored_non_admin_command" };
+      }
+      if (cmd === "/on") {
+        params.state.enabled = true;
+        await sendReply("Receipts group monitoring enabled.");
+        return { status: "admin_on" };
+      }
+      if (cmd === "/off") {
+        params.state.enabled = false;
+        await sendReply("Receipts group monitoring paused.");
+        return { status: "admin_off" };
+      }
+      if (cmd === "/budget") {
+        const next = Number(arg);
+        if (Number.isFinite(next) && next > 0 && next <= 3.0) {
+          params.state.perCheckBudgetUsd = next;
+          await sendReply(`Per-check x402 budget set to $${next.toFixed(3)}.`);
+          return { status: "admin_budget_updated" };
+        }
+        await sendReply(`Current per-check x402 budget: $${params.state.perCheckBudgetUsd.toFixed(3)}.`);
+        return { status: "admin_budget_read" };
+      }
+      return { status: "ignored_unknown_command" };
     }
-    return { status: "ignored_unknown_command" };
   }
 
-  if (!params.state.enabled) {
+  if (!explicitCheck && !params.state.enabled) {
     return { status: "ignored_disabled" };
   }
 
-  const extracted = extractClaimsDeterministic(text);
+  const extracted = extractClaimsDeterministic(targetText);
   if ((!extracted.tokenQuery.address && !extracted.tokenQuery.ticker) || extracted.claims.length === 0) {
     return { status: "ignored_not_checkable" };
   }
@@ -155,7 +187,7 @@ export async function handleTelegramWebhook(params: {
   const id = `rcpt_tg_${chatId}_${msg.message_id}`.replace(/[^A-Za-z0-9_-]/g, "");
   const bundle = await buildEvidenceBundle({
     id,
-    inputPost: text,
+    inputPost: targetText,
     snapshot,
     verdicts,
   });
@@ -167,7 +199,7 @@ export async function handleTelegramWebhook(params: {
     verdicts,
     shareUrl: `${params.origin}/r/${bundle.id}`,
   });
-  await sendReply(replyText);
+  await sendReply(replyText, `${params.origin}/r/${bundle.id}/card.png`);
 
   return { status: "replied", bundleId: bundle.id, message: replyText };
 }

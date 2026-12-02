@@ -15,7 +15,7 @@ function loadBody(name: string) {
 
 describe("Telegram bot", () => {
   it("replies with verdict + link, enforces idempotency, rate limit, quiet non-claims, and admin commands", async () => {
-    const sentMessages: Array<{ chat_id: number; text: string }> = [];
+    const sentMessages: Array<{ chat_id: number; text?: string; caption?: string; photo?: string }> = [];
     const fetchFn: typeof fetch = async (input, init) => {
       const url = String(input);
       if (url.includes("api.telegram.org")) {
@@ -82,8 +82,9 @@ describe("Telegram bot", () => {
     const r1 = (await (await postWebhook(claimMsg)).json()) as { status: string; bundleId: string };
     expect(r1.status).toBe("replied");
     expect(sentMessages.length).toBe(1);
-    expect(sentMessages[0].text).toContain("Data by CoinGecko API");
-    expect(sentMessages[0].text).toContain(`/r/${r1.bundleId}`);
+    const replyBody = sentMessages[0].caption || sentMessages[0].text || "";
+    expect(replyBody).toContain("Data by CoinGecko API");
+    expect(replyBody).toContain(`/r/${r1.bundleId}`);
 
     const rDup = (await (await postWebhook(claimMsg)).json()) as { status: string };
     expect(rDup.status).toBe("ignored_duplicate");
