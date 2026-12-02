@@ -1,0 +1,150 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { CoinGeckoApiError, CoinGeckoClient } from "../src/coingecko/client.js";
+
+const FIXTURES_DIR = path.resolve(process.cwd(), "fixtures");
+
+function loadFixture(name: string) {
+  return JSON.parse(fs.readFileSync(path.join(FIXTURES_DIR, name), "utf8"));
+}
+
+const JUP = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
+
+describe("CoinGeckoClient", () => {
+  it("supports pro mode with API key and returns sha256 evidence across all endpoints", async () => {
+    const seen: Array<{ url: string; headers: HeadersInit | undefined }> = [];
+    const routes: Record<string, string> = {
+      [`https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/${JUP}`]: "pro_jup_token.json",
+      [`https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/${JUP}/info`]: "pro_jup_info.json",
+      [`https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/${JUP}/top_holders`]: "pro_jup_holders.json",
+      [`https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/${JUP}/pools?page=1`]: "gecko_large_jup_pools.json",
+      [`https://pro-api.coingecko.com/api/v3/onchain/networks/solana/trending_pools?page=1`]: "pro_trending_pools.json",
+      [`https://pro-api.coingecko.com/api/v3/search?query=JUP`]: "pro_search_jup.json",
+      [`https://pro-api.coingecko.com/api/v3/coins/jupiter-exchange-solana?localization=false&tickers=true&market_data=true&community_data=false&developer_data=false`]: "pro_jup_coin.json",
+      [`https://pro-api.coingecko.com/api/v3/coins/jupiter-exchange-solana/market_chart?vs_currency=usd&days=1`]: "pro_jup_ohlcv.json",
+      [`https://pro-api.coingecko.com/api/v3/simple/price?ids=jupiter-exchange-solana&vs_currencies=usd&include_market_cap=true&include_24hr_vol=true&include_24hr_change=true`]: "pro_simple_price.json",
+    };
+
+    const fetchFn: typeof fetch = async (input, init) => {
+      const url = String(input);
+      seen.push({ url, headers: init?.headers });
+      if (url.includes("/onchain/simple/networks/solana/token_price/")) {
+        return new Response(
+          JSON.stringify({
+            data: { id: "x", type: "simple_token_price", attributes: { token_prices: { [JUP]: "0.2385" } } },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/onchain/search/pools")) {
+        return new Response(JSON.stringify(loadFixture("pro_trending_pools.json").body), { status: 200 });
+      }
+      const fname = routes[url];
+      if (!fname) return new Response("not found", { status: 404 });
+      return new Response(JSON.stringify(loadFixture(fname).body), { status: 200 });
+    };
+
+    const client = new CoinGeckoClient({ mode: "pro", apiKey: "secret-key", fetchFn });
+    const token = await client.getTokenData(JUP);
+    expect(token.value.data.attributes.symbol).toBe("JUP");
+    expect(token.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(token.mode).toBe("pro");
+
+    const info = await client.getTokenInfo(JUP);
+    expect(info.value.data.attributes.mint_authority).toBe("no");
+
+    const holders = await client.getTopHolders(JUP);
+    expect(holders.value.data.attributes.holders.length).toBeGreaterThan(0);
+
+    const pools = await client.getTokenPools(JUP);
+    expect(pools.value.data.length).toBeGreaterThan(0);
+
+    const simpleToken = await client.getSimpleTokenPrice([JUP]);
+    expect(simpleToken.value.data.attributes.token_prices[JUP]).toBe("0.2385");
+
+    const trending = await client.getTrendingPools();
+    expect(trending.value.data.length).toBeGreaterThan(0);
+
+    const poolSearch = await client.searchPools("JUP");
+    expect(poolSearch.value.data.length).toBeGreaterThan(0);
+
+    const coinSearch = await client.searchCoins("JUP");
+    expect(coinSearch.value.coins[0]?.id).toBe("jupiter-exchange-solana");
+
+    const coin = await client.getCoinDetails("jupiter-exchange-solana");
+    expect(coin.value.market_data?.ath?.usd).toBeGreaterThan(0);
+
+    const chart = await client.getCoinMarketChart("jupiter-exchange-solana", 1);
+    expect(chart.value.prices.length).toBeGreaterThan(0);
+
+    const sp = await client.getSimplePrice(["jupiter-exchange-solana"]);
+    expect(sp.value["jupiter-exchange-solana"]?.usd).toBeGreaterThan(0);
+
+    expect(seen.every((s) => (s.headers as Record<string, string>)["x-cg-pro-api-key"] === "secret-key")).toBe(true);
+  });
+
+  it("uses /x402/ without API key in x402 mode and handles 402 payment flow", async () => {
+    const tokenBody = loadFixture("pro_jup_token.json").body;
+    let sawApiKeyHeader = false;
+    const fetchFn: typeof fetch = async (input, init) => {
+      const url = String(input);
+      expect(url).toContain("/api/v3/x402/onchain/networks/solana/tokens/");
+      const hdrs = (init?.headers || {}) as Record<string, string>;
+      if ("x-cg-pro-api-key" in hdrs) sawApiKeyHeader = true;
+      if (hdrs["PAYMENT-SIGNATURE"]) {
+        return new Response(JSON.stringify(tokenBody), { status: 200 });
+      }
+      return new Response(JSON.stringify({ error: "payment required" }), { status: 402 });
+    };
+
+    const client = new CoinGeckoClient({
+      mode: "x402",
+      apiKey: "should-not-send",
+      fetchFn,
+      x402Handler: {
+        async payAndRetry({ url, fetchFn: innerFetch }) {
+          const response = await innerFetch(url, {
+            headers: { "PAYMENT-SIGNATURE": "signed-usdc-payload" },
+          });
+          return { response, paidUsd: 0.005, paymentTx: "5mockSolanaTxSig" };
+        },
+      },
+    });
+
+    const res = await client.getTokenData(JUP);
+    expect(sawApiKeyHeader).toBe(false);
+    expect(res.mode).toBe("x402");
+    expect(res.paidUsd).toBe(0.005);
+    expect(res.paymentTx).toBe("5mockSolanaTxSig");
+  });
+
+  it("retries 429/5xx with backoff and routes public mode to geckoterminal", async () => {
+    let calls = 0;
+    const body = loadFixture("gecko_large_jup_token.json").body;
+    const fetchFn: typeof fetch = async (input) => {
+      expect(String(input)).toBe(`https://api.geckoterminal.com/api/v2/networks/solana/tokens/${JUP}`);
+      calls++;
+      if (calls === 1) return new Response("rate limited", { status: 429 });
+      if (calls === 2) return new Response("bad gateway", { status: 502 });
+      return new Response(JSON.stringify(body), { status: 200 });
+    };
+
+    const client = new CoinGeckoClient({
+      mode: "public",
+      fetchFn,
+      baseDelayMs: 1,
+      sleepFn: async () => {},
+    });
+    const res = await client.getTokenData(JUP);
+    expect(calls).toBe(3);
+    expect(res.mode).toBe("public");
+    expect(res.value.data.attributes.symbol).toBe("JUP");
+
+    const failClient = new CoinGeckoClient({
+      mode: "public",
+      fetchFn: async () => new Response("not found", { status: 404 }),
+    });
+    await expect(failClient.getTokenData("bad")).rejects.toThrow(CoinGeckoApiError);
+  });
+});
