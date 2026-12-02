@@ -10,6 +10,7 @@ import { BudgetExceededError, X402BudgetTracker } from "./solana/budget.js";
 import { sealEvidenceBundleOnSolana, verifyMemoOnChain } from "./solana/memo.js";
 import { loadSolanaKeypair } from "./solana/wallet.js";
 import { createSolanaX402Handler } from "./solana/x402.js";
+import { createGroupBotState, handleTelegramWebhook, type GroupBotState, type TelegramUpdate } from "./telegram/bot.js";
 import { renderHomePage, renderOgSvg, renderSharePage } from "./web/ui.js";
 
 export interface Env {
@@ -29,9 +30,11 @@ export interface Env {
 }
 
 const defaultMemoryStore = new MemoryBundleStore();
+const defaultBotState = createGroupBotState();
 
 export interface AppDependencies {
   store?: BundleStore;
+  botState?: GroupBotState;
   fetchFn?: typeof fetch;
   x402Handler?: X402PaymentHandler;
   sealBundleFn?: (bundle: EvidenceBundle, env: Env) => Promise<EvidenceBundle>;
@@ -269,6 +272,32 @@ export function createAppHandler(deps: AppDependencies = {}) {
           { status: 500 }
         );
       }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/telegram/webhook") {
+      if (env.TELEGRAM_WEBHOOK_SECRET) {
+        const hdr = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
+        if (hdr !== env.TELEGRAM_WEBHOOK_SECRET) {
+          return Response.json({ error: "Unauthorized webhook." }, { status: 401 });
+        }
+      }
+      const update = (await request.json()) as TelegramUpdate;
+      const adminIds = (env.TELEGRAM_ADMIN_IDS || "")
+        .split(",")
+        .map((s) => Number(s.trim()))
+        .filter((n) => Number.isFinite(n) && n > 0);
+      const outcome = await handleTelegramWebhook({
+        update,
+        botToken: env.TELEGRAM_BOT_TOKEN || "",
+        adminIds,
+        mode: resolveMode(env),
+        apiKey: env.COINGECKO_API_KEY,
+        store,
+        state: deps.botState || defaultBotState,
+        origin: url.origin,
+        fetchFn: deps.fetchFn,
+      });
+      return Response.json(outcome);
     }
 
     const verifyMatch = url.pathname.match(/^\/api\/r\/([A-Za-z0-9_-]+)\/verify$/);
