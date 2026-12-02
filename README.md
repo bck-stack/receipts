@@ -22,8 +22,8 @@
   ```
   Expected output summary:
   ```text
-   Test Files  10 passed (10)
-        Tests  93 passed (93)
+   Test Files  11 passed (11)
+        Tests  96 passed (96)
   ```
 - **Run live with CoinGecko & OpenRouter keys:**
   ```bash
@@ -71,9 +71,9 @@ Claims not exposed by CoinGecko (such as `lp_locked_or_burned` or `"team is full
 - `src/checker/` — deterministic verdict engine (`10m` staleness cutoff), `$TICKER` resolver, and grounded summarizer
 - `src/bundle/` — canonical JSON serializer, SHA-256 bundler, KV/memory store
 - `src/solana/` — keypair loader, x402 USDC budget tracker and payer, JSON-RPC Memo seal & `simulateTransaction`
-- `src/web/` — consumer-first web UI, shareable `/r/<id>` receipt pages, and `@resvg/resvg-wasm` `1200x630` PNG OG card renderer
-- `src/telegram/` — group monitoring webhook with admin commands (`/on`, `/off`, `/budget`) and `scripts/set-webhook.ts`
-- `docs/` — architecture (`ARCHITECTURE.md`), claim matrix (`CLAIMS.md`), extraction eval (`EVAL.md`), fixture evidence (`EVIDENCE.md`), and demo guide (`DEMO.md`)
+- `src/web/` — consumer-first web UI, shareable `/r/<id>` receipt pages, `/recent` anonymized log, `/report` weekly summary, `/verify` standalone SHA-256 verifier, and `@resvg/resvg-wasm` `1200x630` PNG card renderer
+- `src/telegram/` — group monitoring webhook with `/check` card image replies, admin commands (`/on`, `/off`, `/budget`), and `scripts/set-webhook.ts`
+- `docs/` — architecture (`ARCHITECTURE.md`), claim matrix (`CLAIMS.md`), open spec (`RECEIPT-SPEC.md`), extraction eval (`EVAL.md`), fixture evidence (`EVIDENCE.md`), and demo guide (`DEMO.md`)
 
 ## Screenshots
 

@@ -1,4 +1,5 @@
 import { buildEvidenceBundle, computeBundleSha256, type EvidenceBundle } from "./bundle/canonical.js";
+import { buildWeeklyReport } from "./bundle/report.js";
 import { KvBundleStore, MemoryBundleStore, type BundleStore } from "./bundle/store.js";
 import { resolveTokenEvidence, TokenResolutionError } from "./checker/resolver.js";
 import { summarizeVerdict } from "./checker/summarizer.js";
@@ -12,7 +13,14 @@ import { loadSolanaKeypair } from "./solana/wallet.js";
 import { createSolanaX402Handler } from "./solana/x402.js";
 import { createGroupBotState, handleTelegramWebhook, type GroupBotState, type TelegramUpdate } from "./telegram/bot.js";
 import { renderReceiptSvgToPng } from "./web/cardPng.js";
-import { renderHomePage, renderOgSvg, renderSharePage } from "./web/ui.js";
+import {
+  renderHomePage,
+  renderOgSvg,
+  renderRecentPage,
+  renderSharePage,
+  renderVerifyPage,
+  renderWeeklyReportPage,
+} from "./web/ui.js";
 
 export interface Env {
   RECEIPTS_KV?: KVNamespace;
@@ -362,6 +370,50 @@ export function createAppHandler(deps: AppDependencies = {}) {
       const bundle = await store.get(htmlShareMatch[1]);
       if (!bundle) return new Response("Receipt not found", { status: 404 });
       return new Response(renderSharePage(bundle, url.origin), {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      });
+    }
+
+    if (request.method === "GET" && url.pathname === "/recent") {
+      const recent = await store.listRecent(25);
+      return new Response(renderRecentPage(recent), {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      });
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/recent") {
+      const recent = await store.listRecent(25);
+      return Response.json({
+        count: recent.length,
+        receipts: recent.map((b) => ({
+          id: b.id,
+          createdAt: b.createdAt,
+          token: { symbol: b.token.symbol, name: b.token.name, address: b.token.address },
+          verdictsCount: b.verdicts.length,
+          dataCostUsd: b.costs.dataCostUsd,
+          url: `/r/${b.id}`,
+        })),
+      });
+    }
+
+    if (request.method === "GET" && url.pathname === "/report") {
+      const recent = await store.listRecent(50);
+      const report = buildWeeklyReport(recent);
+      return new Response(renderWeeklyReportPage(report), {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      });
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/report") {
+      const recent = await store.listRecent(50);
+      return Response.json(buildWeeklyReport(recent));
+    }
+
+    if (request.method === "GET" && url.pathname === "/verify") {
+      return new Response(renderVerifyPage(), {
         status: 200,
         headers: { "Content-Type": "text/html; charset=utf-8" },
       });

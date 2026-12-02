@@ -58,10 +58,13 @@ function renderTallyPillsHtml(counts: {
 }
 
 function renderCostSummary(bundle: EvidenceBundle): string {
+  const paidSources = (bundle.sources || []).filter((s) => (s.paidUsd || 0) > 0 || Boolean(s.paymentTx)).length;
+  const count = paidSources || bundle.costs?.paymentTxs?.length || 0;
   if (bundle.costs && bundle.costs.dataCostUsd > 0) {
-    return `Data cost: $${bundle.costs.dataCostUsd.toFixed(3)} · paid on Solana`;
+    const labelCount = count || 1;
+    return `This check bought ${labelCount} data point${labelCount === 1 ? "" : "s"} from CoinGecko for $${bundle.costs.dataCostUsd.toFixed(3)} on Solana`;
   }
-  return "Data cost: Pro key";
+  return "Data fetched with Pro key";
 }
 
 const SHARED_CSS = `
@@ -236,7 +239,9 @@ export function renderHomePage(): string {
         <a href="/" class="brand">Receipts</a>
         <p class="sub">Fact-check any Solana coin post against live CoinGecko numbers in seconds.</p>
       </div>
-      <span class="mono" style="font-size:0.84rem;">Data by CoinGecko API</span>
+      <span class="mono" style="font-size:0.84rem;">
+        <a href="/recent">Recent</a> · <a href="/report">Report</a> · <a href="/verify">Verify</a> · Data by CoinGecko API
+      </span>
     </header>
 
     <main>
@@ -512,7 +517,12 @@ export function renderSharePage(bundle: EvidenceBundle, origin: string): string 
       <div>
         <a href="/" class="brand">Receipts</a>
       </div>
-      <a href="/">Check another post</a>
+      <div style="font-size:0.9rem;display:flex;gap:12px;flex-wrap:wrap;">
+        <a href="/recent">Recent</a>
+        <a href="/report">Report</a>
+        <a href="/verify">Verify</a>
+        <a href="/">Check another post</a>
+      </div>
     </header>
 
     <main>
@@ -523,7 +533,7 @@ export function renderSharePage(bundle: EvidenceBundle, origin: string): string 
         </div>
         <h1 class="hero-headline">${escapeHtml(headline)}</h1>
         <div style="margin-bottom:8px;">${renderTallyPillsHtml(counts)}</div>
-        <p class="sub">Checked ${escapeHtml(checkedUtc)} · Data by CoinGecko API</p>
+        <p class="sub">Checked ${escapeHtml(checkedUtc)} · ${escapeHtml(renderCostSummary(bundle))} · Data by CoinGecko API</p>
         ${bundle.token.resolutionNote ? `<p class="sub">${escapeHtml(bundle.token.resolutionNote)}</p>` : ""}
         <div class="actions">
           <a class="btn-link" href="${escapeHtml(xIntentUrl)}" target="_blank" rel="noreferrer">Share on X</a>
@@ -673,4 +683,211 @@ export function renderOgSvg(bundle: EvidenceBundle): string {
     <text x="64" y="576" font-family="Inter, sans-serif" font-size="17" fill="#525b68">Sealed on Solana (${escapeHtml(bundle.seal.network)}) · /r/${escapeHtml(bundle.id)}</text>
     <text x="1136" y="576" text-anchor="end" font-family="Inter, sans-serif" font-size="17" font-weight="700" fill="#525b68">Data by CoinGecko API</text>
   </svg>`;
+}
+
+export function renderRecentPage(bundles: EvidenceBundle[]): string {
+  const rows = bundles
+    .map((b) => {
+      const { counts, headline } = summarizeVerdictCounts(b);
+      const costText = renderCostSummary(b);
+      return `<article class="card">
+        <div class="token-row" style="justify-content:space-between;">
+          <div>
+            <span class="token-pill">${escapeHtml(b.token.symbol)}</span>
+            <strong>${escapeHtml(b.token.name)}</strong>
+          </div>
+          <span class="sub" style="margin:0;">${escapeHtml(formatUtcTime(b.createdAt))}</span>
+        </div>
+        <h2 style="font-size:1.12rem;margin:10px 0 6px;">${escapeHtml(headline)}</h2>
+        <div style="margin-bottom:8px;">${renderTallyPillsHtml(counts)}</div>
+        <p class="sub" style="margin:0 0 10px;">${escapeHtml(costText)} · Data by CoinGecko API</p>
+        <a class="btn-link secondary" href="/r/${encodeURIComponent(b.id)}">Open receipt</a>
+      </article>`;
+    })
+    .join("");
+
+  const empty = `<div class="card"><p style="margin:0;">No public checks recorded yet in this store. Run any check on the <a href="/">home page</a> or via Telegram <code>/check</code> to populate recent receipts.</p></div>`;
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Recent Receipts — Receipts</title>
+  <style>${SHARED_CSS}</style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <div>
+        <a href="/" class="brand">Receipts</a>
+        <p class="sub">Recent anonymized token checks (zero usernames stored).</p>
+      </div>
+      <span class="mono" style="font-size:0.84rem;"><a href="/">Home</a> · <a href="/report">Report</a> · <a href="/verify">Verify</a> · Data by CoinGecko API</span>
+    </header>
+    <main>
+      <h1 style="margin-top:0;">Recent Receipts</h1>
+      ${rows || empty}
+    </main>
+    <footer>
+      <span>Anonymized public checks · Data by CoinGecko API</span>
+      <a href="/api/recent">JSON feed</a>
+    </footer>
+  </div>
+</body>
+</html>`;
+}
+
+export function renderWeeklyReportPage(report: {
+  generatedAt: string;
+  windowDays: number;
+  totalChecks: number;
+  totalClaims: number;
+  verdictBreakdown: { TRUE: number; FALSE: number; MISLEADING: number; UNVERIFIABLE: number };
+  topTokens: Array<{ symbol: string; address: string; checks: number; falseOrMisleadingClaims: number }>;
+  commonFalseClaimTypes: Array<{ type: string; count: number; exampleClaim: string }>;
+}): string {
+  const tokenRows = report.topTokens
+    .map(
+      (t) =>
+        `<tr><td><strong>${escapeHtml(t.symbol)}</strong></td><td>${t.checks}</td><td>${t.falseOrMisleadingClaims}</td></tr>`
+    )
+    .join("");
+  const claimRows = report.commonFalseClaimTypes
+    .map(
+      (c) =>
+        `<tr><td><code>${escapeHtml(c.type)}</code></td><td>${c.count}</td><td>${escapeHtml(c.exampleClaim)}</td></tr>`
+    )
+    .join("");
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Weekly Receipts Report — Receipts</title>
+  <style>
+    ${SHARED_CSS}
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); font-size: 0.92rem; }
+    th { font-size: 0.8rem; text-transform: uppercase; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <div>
+        <a href="/" class="brand">Receipts</a>
+        <p class="sub">Weekly summary grounded strictly in stored receipt bundles (last ${report.windowDays} days).</p>
+      </div>
+      <span class="mono" style="font-size:0.84rem;"><a href="/">Home</a> · <a href="/recent">Recent</a> · <a href="/verify">Verify</a> · Data by CoinGecko API</span>
+    </header>
+    <main>
+      <section class="card hero-card">
+        <h1 class="hero-headline" style="margin-top:0;">Weekly Receipts Report</h1>
+        <p class="sub">Based on <strong>${report.totalChecks}</strong> stored checks covering <strong>${report.totalClaims}</strong> extracted claims (generated ${escapeHtml(report.generatedAt.slice(0, 16).replace("T", " "))} UTC).</p>
+        <div>${renderTallyPillsHtml(report.verdictBreakdown)}</div>
+      </section>
+
+      <section class="card">
+        <h2 style="margin-top:0;font-size:1.1rem;">Most Checked Tokens</h2>
+        ${
+          tokenRows
+            ? `<table><thead><tr><th>Token</th><th>Checks</th><th>False / Misleading Claims</th></tr></thead><tbody>${tokenRows}</tbody></table>`
+            : `<p class="sub">No token checks stored in this window yet.</p>`
+        }
+      </section>
+
+      <section class="card">
+        <h2 style="margin-top:0;font-size:1.1rem;">Most Common False or Misleading Claim Types</h2>
+        ${
+          claimRows
+            ? `<table><thead><tr><th>Claim Type</th><th>Count</th><th>Latest Example</th></tr></thead><tbody>${claimRows}</tbody></table>`
+            : `<p class="sub">No false or misleading claims recorded in this window yet.</p>`
+        }
+      </section>
+    </main>
+    <footer>
+      <span>100% grounded in stored receipts · Data by CoinGecko API</span>
+      <a href="/api/report">JSON report</a>
+    </footer>
+  </div>
+</body>
+</html>`;
+}
+
+export function renderVerifyPage(): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Verify Receipt — Receipts</title>
+  <style>${SHARED_CSS}</style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <div>
+        <a href="/" class="brand">Receipts</a>
+        <p class="sub">Standalone client-side verifier for any <code>receipts:v1</code> receipt ID or JSON bundle.</p>
+      </div>
+      <span class="mono" style="font-size:0.84rem;"><a href="/">Home</a> · <a href="/recent">Recent</a> · <a href="/report">Report</a> · Data by CoinGecko API</span>
+    </header>
+    <main>
+      <section class="card">
+        <label for="verify-input">Paste a receipt ID (<code>rcpt_...</code>), receipt URL, or raw <code>.json</code> bundle</label>
+        <textarea id="verify-input" placeholder="rcpt_... or { &quot;version&quot;: &quot;receipts:v1&quot;, ... }"></textarea>
+        <div class="actions">
+          <button id="run-verify" type="button">Verify SHA-256</button>
+        </div>
+        <div id="verify-status" aria-live="polite" style="margin-top:12px;"></div>
+      </section>
+    </main>
+  </div>
+  <script>
+    function canon(v) {
+      if (Array.isArray(v)) return v.map(canon);
+      if (v && typeof v === "object") {
+        const out = {};
+        for (const k of Object.keys(v).sort()) {
+          if (v[k] !== undefined) out[k] = canon(v[k]);
+        }
+        return out;
+      }
+      return v;
+    }
+    document.getElementById("run-verify").addEventListener("click", async () => {
+      const raw = document.getElementById("verify-input").value.trim();
+      const out = document.getElementById("verify-status");
+      if (!raw) { out.innerHTML = '<div class="status-box error">Paste a receipt ID, URL, or JSON first.</div>'; return; }
+      try {
+        let bundle;
+        if (raw.startsWith("{")) {
+          bundle = JSON.parse(raw);
+        } else {
+          const m = raw.match(/(rcpt_[A-Za-z0-9_-]+)/);
+          const url = /^https?:\\/\\//i.test(raw) ? (raw.endsWith(".json") ? raw : raw.replace(/\\/+$/, "") + ".json") : "/r/" + (m ? m[1] : raw) + ".json";
+          const res = await fetch(url);
+          if (!res.ok) throw new Error("Receipt not found (" + res.status + ")");
+          bundle = await res.json();
+        }
+        const core = {
+          version: bundle.version, id: bundle.id, createdAt: bundle.createdAt, inputPost: bundle.inputPost,
+          token: bundle.token, verdicts: bundle.verdicts, sources: bundle.sources, costs: bundle.costs
+        };
+        const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(canon(core))));
+        const hex = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+        const ok = hex === bundle.bundleSha256;
+        const memoOk = bundle.seal && bundle.seal.memo === "receipts:v1:" + bundle.id + ":" + bundle.bundleSha256;
+        out.innerHTML = ok
+          ? '<div class="status-box"><span class="badge badge-TRUE">VERIFIED</span> Canonical SHA-256 matches (' + hex.slice(0, 16) + '...) · Memo commitment ' + (memoOk ? 'valid' : 'mismatch') + '.</div>'
+          : '<div class="status-box error">SHA-256 mismatch: expected ' + bundle.bundleSha256 + ', computed ' + hex + '</div>';
+      } catch (e) {
+        out.innerHTML = '<div class="status-box error">' + (e && e.message ? e.message : "Invalid receipt") + '</div>';
+      }
+    });
+  </script>
+</body>
+</html>`;
 }
