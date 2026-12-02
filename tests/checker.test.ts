@@ -88,17 +88,17 @@ describe("Checker", () => {
     const mismatchVerdicts = evaluateAllClaims(mismatchClaim, snapJup);
     expect(mismatchVerdicts[0].verdict).toBe("MISLEADING");
 
-    // Stale data check (>1h old)
+    // Stale data check (>10 min old)
     const staleVerdicts = evaluateAllClaims(
       mismatchClaim,
       snapJup,
-      Date.parse(snapJup.tokenData.fetchedAt) + 4_000_000
+      Date.parse(snapJup.tokenData.fetchedAt) + 700_000
     );
     expect(staleVerdicts[0].verdict).toBe("UNVERIFIABLE");
 
-    // Ambiguous ticker resolution picks highest liquidity with explicit note
+    // Ambiguous ticker resolution picks highest 24h volume / liquidity with explicit note
     const resolvedByTicker = await resolveTokenEvidence(client, { address: null, ticker: "SOL" });
-    expect(resolvedByTicker.resolutionNote).toContain("picked highest-liquidity");
+    expect(resolvedByTicker.resolutionNote).toContain("the most traded token with this ticker. Wrong token? Paste its address.");
 
     // Missing token throws TokenResolutionError
     const emptyClient = new CoinGeckoClient({
@@ -129,5 +129,83 @@ describe("Checker", () => {
     expect(sentence).toContain("CoinGecko");
     expect(sentence).not.toContain("TRUE:");
     expect(sentence).not.toContain("999");
+  });
+
+  it("disambiguates $BONK and $WIF by exact symbol then 24h volume/liquidity", async () => {
+    const BONK = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+    const WIF = "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm";
+    const WASH = "2Rh4dyNDrs6PRoZDAi8aEUmDjiJR6TFhk6qcYnbpp5Q7";
+
+    const fetchFn: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("/search/pools") && url.includes("query=WIF")) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: "p_stacy",
+                type: "pool",
+                attributes: { name: "STACY / SOL", reserve_in_usd: "21778", volume_usd: { h24: "794314" } },
+                relationships: { base_token: { data: { id: `solana_${WASH}` } } },
+              },
+              {
+                id: "p_wif",
+                type: "pool",
+                attributes: { name: "$WIF / SOL", reserve_in_usd: "4010600", volume_usd: { h24: "174150" } },
+                relationships: { base_token: { data: { id: `solana_${WIF}` } } },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/search/pools") && url.includes("query=BONK")) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: "p_bonk_fake",
+                type: "pool",
+                attributes: { name: "BONK / SOL", reserve_in_usd: "1000", volume_usd: { h24: "500" } },
+                relationships: { base_token: { data: { id: "solana_FakeBonk111111111111111111111111111111111" } } },
+              },
+              {
+                id: "p_bonk_real",
+                type: "pool",
+                attributes: { name: "BONK / SOL", reserve_in_usd: "3000000", volume_usd: { h24: "950000" } },
+                relationships: { base_token: { data: { id: `solana_${BONK}` } } },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes(`/tokens/${WIF}`) && !url.includes("/info") && !url.includes("/pools") && !url.includes("/top_holders")) {
+        return new Response(
+          JSON.stringify({ data: { id: `solana_${WIF}`, attributes: { address: WIF, name: "dogwifhat", symbol: "$WIF", price_usd: "0.9" } } }),
+          { status: 200 }
+        );
+      }
+      if (url.includes(`/tokens/${BONK}`) && !url.includes("/info") && !url.includes("/pools") && !url.includes("/top_holders")) {
+        return new Response(
+          JSON.stringify({ data: { id: `solana_${BONK}`, attributes: { address: BONK, name: "Bonk", symbol: "Bonk", price_usd: "0.00002" } } }),
+          { status: 200 }
+        );
+      }
+      return new Response("{}", { status: 404 });
+    };
+
+    const client = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn });
+    const wifSnap = await resolveTokenEvidence(client, { address: null, ticker: "WIF" });
+    expect(wifSnap.address).toBe(WIF);
+    expect(wifSnap.resolutionNote).toBe(
+      "We checked dogwifhat (EKpQ...zcjm), the most traded token with this ticker. Wrong token? Paste its address."
+    );
+
+    const bonkSnap = await resolveTokenEvidence(client, { address: null, ticker: "BONK" });
+    expect(bonkSnap.address).toBe(BONK);
+    expect(bonkSnap.resolutionNote).toBe(
+      "We checked Bonk (DezX...B263), the most traded token with this ticker. Wrong token? Paste its address."
+    );
   });
 });

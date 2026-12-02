@@ -61,25 +61,41 @@ export async function resolveTokenEvidence(
     const poolSearch = await safeFetch(() => client.searchPools(query.ticker!, "solana"));
     if (poolSearch) extraEvidence.push(poolSearch);
 
+    const targetTicker = query.ticker.replace(/^\$/, "").trim().toUpperCase();
     const items: PoolItem[] = poolSearch?.value.data || [];
-    const byToken = new Map<string, { address: string; name: string; liquidityUsd: number }>();
+    const byToken = new Map<
+      string,
+      { address: string; name: string; exactTicker: boolean; liquidityUsd: number; volume24hUsd: number }
+    >();
     for (const pool of items) {
       const baseId = pool.relationships?.base_token?.data?.id || "";
       if (!baseId.startsWith("solana_")) continue;
       const addr = baseId.replace(/^solana_/, "");
       const liq = Number(pool.attributes.reserve_in_usd || 0) || 0;
+      const vol24 = Number(pool.attributes.volume_usd?.h24 || 0) || 0;
+      const baseSymbol = (pool.attributes.name || "").split("/")[0].replace(/^\$/, "").trim().toUpperCase();
+      const exactTicker = baseSymbol === targetTicker;
       const existing = byToken.get(addr);
-      if (!existing || liq > existing.liquidityUsd) {
+      if (!existing) {
         byToken.set(addr, {
           address: addr,
           name: pool.attributes.name || query.ticker!,
+          exactTicker,
           liquidityUsd: liq,
+          volume24hUsd: vol24,
         });
+      } else {
+        existing.liquidityUsd += liq;
+        existing.volume24hUsd += vol24;
+        if (exactTicker) existing.exactTicker = true;
       }
     }
 
     const sorted = Array.from(byToken.values()).sort(
-      (a, b) => b.liquidityUsd - a.liquidityUsd
+      (a, b) =>
+        Number(b.exactTicker) - Number(a.exactTicker) ||
+        b.volume24hUsd - a.volume24hUsd ||
+        b.liquidityUsd - a.liquidityUsd
     );
     if (sorted.length === 0) {
       throw new TokenResolutionError(`Token $${query.ticker} was not found on Solana.`);
@@ -87,7 +103,6 @@ export async function resolveTokenEvidence(
     address = sorted[0].address;
     if (sorted.length > 1) {
       ambiguousCandidates.push(...sorted.slice(0, 5));
-      resolutionNote = `Ticker $${query.ticker} matched ${sorted.length} Solana tokens; picked highest-liquidity pool token (${address}, $${Math.round(sorted[0].liquidityUsd).toLocaleString("en-US")} reserve).`;
     }
   }
 
@@ -112,6 +127,11 @@ export async function resolveTokenEvidence(
   ]);
 
   const attrs = tokenData.value.data.attributes;
+  if (!query.address && ambiguousCandidates.length > 1) {
+    const shortAddr = `${address.slice(0, 4)}...${address.slice(-4)}`;
+    const tokenDisplayName = attrs.name || attrs.symbol || query.ticker || address;
+    resolutionNote = `We checked ${tokenDisplayName} (${shortAddr}), the most traded token with this ticker. Wrong token? Paste its address.`;
+  }
   const coingeckoCoinId =
     attrs.coingecko_coin_id ||
     tokenInfo?.value.data.attributes.coingecko_coin_id ||

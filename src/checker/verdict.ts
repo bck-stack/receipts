@@ -70,7 +70,7 @@ export function checkSingleClaim(
     };
   }
 
-  // Staleness check on primary token data timestamp
+  // Staleness check on primary token data timestamp (10-minute price freshness threshold)
   const fetchedMs = Date.parse(td.fetchedAt);
   if (Number.isFinite(fetchedMs) && nowMs - fetchedMs > CHECKER_TOLERANCES.staleThresholdMs) {
     return {
@@ -79,7 +79,7 @@ export function checkSingleClaim(
       claimedDisplay: claim.rawText,
       observedDisplay: `Stale snapshot (${td.fetchedAt})`,
       observedValue: null,
-      reason: "Fetched CoinGecko snapshot is older than the 1-hour freshness threshold.",
+      reason: "Fetched CoinGecko price snapshot is older than the 10-minute freshness limit.",
       ...baseMeta,
     };
   }
