@@ -1,5 +1,5 @@
 /**
- * CoinGecko x402 Solana smoke script (run with `--send` after funding mainnet USDC;
+ * CoinGecko x402 Solana smoke script (run with `--send` after funding the wallet with mainnet USDC;
  * default mode simulates the CoinGecko HTTP 402 -> official @x402/svm signed payload without spending).
  */
 import fs from "node:fs";
@@ -109,7 +109,7 @@ async function main() {
     return;
   }
 
-  // Live paid call mode (run only when mainnet wallet is funded with USDC + SOL)
+  // Live paid call mode (only after the wallet is funded with USDC + SOL)
   const client = new CoinGeckoClient({
     mode: "x402",
     x402Handler: createSolanaX402Handler({ keypair, budget }),

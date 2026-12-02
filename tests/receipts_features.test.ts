@@ -31,7 +31,7 @@ function makeFixtureFetch(): typeof fetch {
   };
 }
 
-describe("Receipts features", () => {
+describe("Receipts spec, Telegram and weekly report features", () => {
   it("surfaces prominent Solana x402 data bill and standalone /verify + CLI verify helper", async () => {
     const client = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: makeFixtureFetch() });
     const post = `$JUP ${JUP} up 300% today, liquidity $3.5M`;
