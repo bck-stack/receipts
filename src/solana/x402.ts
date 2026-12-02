@@ -1,60 +1,77 @@
-import { Keypair, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
-import bs58 from "bs58";
+import { createKeyPairSignerFromBytes } from "@solana/kit";
+import type { Keypair } from "@solana/web3.js";
+import { x402Client, x402HTTPClient } from "@x402/core/client";
+import type { PaymentRequirements } from "@x402/core/types";
+import { registerExactSvmScheme } from "@x402/svm/exact/client";
 import type { X402PaymentHandler } from "../coingecko/client.js";
 import { X402BudgetTracker } from "./budget.js";
-
-export interface X402ChallengeAccept {
-  scheme?: string;
-  network?: string;
-  maxAmountRequired?: string;
-  amount?: string;
-  payTo?: string;
-  asset?: string;
-}
 
 export interface X402PayerOptions {
   keypair: Keypair;
   budget: X402BudgetTracker;
-  getRecentBlockhash: () => Promise<string>;
   checkSpentUsdRef?: { value: number };
 }
 
-function parseChallenge(res: Response, bodyText: string): X402ChallengeAccept {
-  const headerVal =
-    res.headers.get("PAYMENT-REQUIRED") || res.headers.get("X-PAYMENT-REQUIRED");
-  if (headerVal) {
-    try {
-      const jsonStr = atob(headerVal);
-      const parsed = JSON.parse(jsonStr) as { accepts?: X402ChallengeAccept[] };
-      const svm = parsed.accepts?.find((a) =>
-        String(a.network || "").toLowerCase().includes("solana")
-      );
-      return svm || parsed.accepts?.[0] || {};
-    } catch {
-      // fall through to body parse
-    }
+function selectSolanaRequirements(
+  _version: number,
+  requirements: PaymentRequirements[]
+): PaymentRequirements {
+  const solanaReq = requirements.find((r) =>
+    String(r.network || "").toLowerCase().includes("solana")
+  );
+  if (!solanaReq) {
+    throw new Error("No Solana payment option found in x402 402 response.");
   }
-  try {
-    const parsed = JSON.parse(bodyText) as { accepts?: X402ChallengeAccept[] };
-    const svm = parsed.accepts?.find((a) =>
-      String(a.network || "").toLowerCase().includes("solana")
-    );
-    return svm || parsed.accepts?.[0] || {};
-  } catch {
-    return {};
-  }
+  return solanaReq;
+}
+
+export function extractUsdcCostFromRequirements(req: PaymentRequirements): number {
+  const atomicStr =
+    (req as { amount?: string; maxAmountRequired?: string }).amount ||
+    (req as { maxAmountRequired?: string }).maxAmountRequired ||
+    "5000";
+  const atomic = Number(atomicStr);
+  return Number.isFinite(atomic) && atomic > 0 ? atomic / 1_000_000 : 0.005;
+}
+
+export async function buildOfficialX402HttpClient(keypair: Keypair): Promise<x402HTTPClient> {
+  const signer = await createKeyPairSignerFromBytes(keypair.secretKey);
+  const client = new x402Client();
+  registerExactSvmScheme(client, {
+    signer,
+    paymentRequirementsSelector: selectSolanaRequirements,
+  });
+  return new x402HTTPClient(client);
 }
 
 export function createSolanaX402Handler(options: X402PayerOptions): X402PaymentHandler {
   const spentRef = options.checkSpentUsdRef || { value: 0 };
+  let cachedHttpClientPromise: Promise<x402HTTPClient> | null = null;
 
   return {
     async payAndRetry({ url, challengeResponse, fetchFn }) {
       const challengeText = await challengeResponse.text();
-      const accept = parseChallenge(challengeResponse, challengeText);
-      // USDC has 6 decimals on Solana; CoinGecko x402 defaults to $0.005 (5000 base units)
-      const atomic = Number(accept.maxAmountRequired || accept.amount || "5000");
-      const amountUsd = Number.isFinite(atomic) && atomic > 0 ? atomic / 1_000_000 : 0.005;
+      let challengeBody: unknown;
+      try {
+        challengeBody = JSON.parse(challengeText);
+      } catch {
+        challengeBody = undefined;
+      }
+
+      if (!cachedHttpClientPromise) {
+        cachedHttpClientPromise = buildOfficialX402HttpClient(options.keypair);
+      }
+      const httpClient = await cachedHttpClientPromise;
+
+      const paymentRequired = httpClient.getPaymentRequiredResponse(
+        (name) => challengeResponse.headers.get(name),
+        challengeBody
+      );
+      const selected = selectSolanaRequirements(
+        paymentRequired.x402Version,
+        paymentRequired.accepts
+      );
+      const amountUsd = extractUsdcCostFromRequirements(selected);
 
       options.budget.assertAndRecord({
         amountUsd,
@@ -62,46 +79,42 @@ export function createSolanaX402Handler(options: X402PayerOptions): X402PaymentH
       });
       spentRef.value += amountUsd;
 
-      const blockhash = await options.getRecentBlockhash();
-      const payTo = new PublicKey(
-        accept.payTo || options.keypair.publicKey.toBase58()
-      );
-      const tx = new Transaction({
-        recentBlockhash: blockhash,
-        feePayer: options.keypair.publicKey,
-      }).add(
-        SystemProgram.transfer({
-          fromPubkey: options.keypair.publicKey,
-          toPubkey: payTo,
-          lamports: 0,
-        })
-      );
-      tx.sign(options.keypair);
-      const serialized = tx.serialize();
-      const paymentSig = tx.signature ? bs58.encode(tx.signature) : "signed";
-      const payload = btoa(
-        JSON.stringify({
-          x402Version: 1,
-          scheme: accept.scheme || "exact",
-          network: accept.network || "solana-mainnet",
-          payload: {
-            transaction: btoa(String.fromCharCode(...serialized)),
-          },
-        })
-      );
+      // Restrict accepts to Solana before generating payload
+      const solanaOnlyRequired = {
+        ...paymentRequired,
+        accepts: [selected],
+      };
+      const paymentPayload = await httpClient.createPaymentPayload(solanaOnlyRequired);
+      const paymentHeaders = httpClient.encodePaymentSignatureHeader(paymentPayload);
 
       const response = await fetchFn(url, {
         method: "GET",
         headers: {
           Accept: "application/json",
-          "PAYMENT-SIGNATURE": payload,
+          ...paymentHeaders,
         },
       });
+
+      let paymentTx = "x402-settled";
+      try {
+        const settle = httpClient.getPaymentSettleResponse((name) =>
+          response.headers.get(name)
+        );
+        if (settle?.transaction) {
+          paymentTx = settle.transaction;
+        }
+      } catch {
+        // Fallback when mock server returns 200 without PAYMENT-RESPONSE settlement header
+        const payloadObj = paymentPayload.payload as { transaction?: string } | undefined;
+        if (payloadObj?.transaction) {
+          paymentTx = `tx_${payloadObj.transaction.slice(0, 16)}`;
+        }
+      }
 
       return {
         response,
         paidUsd: amountUsd,
-        paymentTx: paymentSig,
+        paymentTx,
       };
     },
   };

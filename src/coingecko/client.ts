@@ -22,6 +22,7 @@ export interface X402PaymentHandler {
 
 export interface CoinGeckoClientOptions {
   mode: CoinGeckoMode;
+  x402Enabled?: boolean;
   apiKey?: string;
   fetchFn?: typeof fetch;
   timeoutMs?: number;
@@ -42,18 +43,15 @@ export class CoinGeckoApiError extends Error {
   }
 }
 
-const X402_SUPPORTED_PREFIXES = [
-  "/simple/price",
-  "/onchain/simple/networks/",
-  "/onchain/search/pools",
-  "/onchain/networks/",
-];
-
-function isX402SupportedPath(path: string): boolean {
-  if (path.includes("/top_holders") || path.endsWith("/info") || path.includes("/pools?")) {
-    return path.includes("/trending_pools") || path.includes("/search/pools");
-  }
-  return X402_SUPPORTED_PREFIXES.some((prefix) => path.startsWith(prefix));
+export function isX402SupportedPath(v3Path: string): boolean {
+  const pathOnly = v3Path.split("?")[0];
+  return (
+    pathOnly === "/simple/price" ||
+    /^\/onchain\/simple\/networks\/[^/]+\/token_price\/[^/]+$/.test(pathOnly) ||
+    pathOnly === "/onchain/search/pools" ||
+    /^\/onchain\/networks\/[^/]+\/trending_pools$/.test(pathOnly) ||
+    /^\/onchain\/networks\/[^/]+\/tokens\/[^/]+$/.test(pathOnly)
+  );
 }
 
 export async function sha256Hex(input: string): Promise<string> {
@@ -66,6 +64,7 @@ export async function sha256Hex(input: string): Promise<string> {
 
 export class CoinGeckoClient {
   private readonly mode: CoinGeckoMode;
+  private readonly x402Enabled: boolean;
   private readonly apiKey: string;
   private readonly fetchFn: typeof fetch;
   private readonly timeoutMs: number;
@@ -76,6 +75,7 @@ export class CoinGeckoClient {
 
   constructor(options: CoinGeckoClientOptions) {
     this.mode = options.mode;
+    this.x402Enabled = Boolean(options.x402Enabled);
     this.apiKey = (options.apiKey || "").trim();
     this.fetchFn = options.fetchFn || ((input, init) => fetch(input, init));
     this.timeoutMs = options.timeoutMs ?? 12_000;
@@ -89,7 +89,16 @@ export class CoinGeckoClient {
   private resolveUrlAndHeaders(
     v3Path: string
   ): { url: string; headers: Record<string, string>; effectiveMode: CoinGeckoMode } {
-    if (this.mode === "pro" && this.apiKey) {
+    if ((this.mode === "x402" || this.x402Enabled) && isX402SupportedPath(v3Path)) {
+      // Never send API keys on x402 calls
+      return {
+        url: `https://pro-api.coingecko.com/api/v3/x402${v3Path}`,
+        headers: { Accept: "application/json" },
+        effectiveMode: "x402",
+      };
+    }
+
+    if ((this.mode === "pro" || this.mode === "x402" || this.x402Enabled) && this.apiKey) {
       return {
         url: `https://pro-api.coingecko.com/api/v3${v3Path}`,
         headers: {
@@ -98,27 +107,6 @@ export class CoinGeckoClient {
         },
         effectiveMode: "pro",
       };
-    }
-
-    if (this.mode === "x402") {
-      if (isX402SupportedPath(v3Path)) {
-        // Never send API keys on x402 calls
-        return {
-          url: `https://pro-api.coingecko.com/api/v3/x402${v3Path}`,
-          headers: { Accept: "application/json" },
-          effectiveMode: "x402",
-        };
-      }
-      if (this.apiKey) {
-        return {
-          url: `https://pro-api.coingecko.com/api/v3${v3Path}`,
-          headers: {
-            "x-cg-pro-api-key": this.apiKey,
-            Accept: "application/json",
-          },
-          effectiveMode: "pro",
-        };
-      }
     }
 
     if (v3Path.startsWith("/onchain/")) {

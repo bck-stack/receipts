@@ -18,6 +18,7 @@ export interface Env {
   RECEIPTS_KV?: KVNamespace;
   COINGECKO_API_KEY?: string;
   COINGECKO_API_MODE?: string;
+  X402_ENABLED?: string;
   OPENROUTER_API_KEY?: string;
   OPENROUTER_MODEL?: string;
   SOLANA_RPC_URL?: string;
@@ -116,17 +117,18 @@ export function createAppHandler(deps: AppDependencies = {}) {
               perCheckUsd: Number(env.X402_PER_CHECK_BUDGET_USD || "0.05"),
               dailyUsd: Number(env.X402_DAILY_BUDGET_USD || "1.0"),
             });
+            const x402Enabled = resolveMode(env) === "x402" || env.X402_ENABLED === "true";
             let x402Handler = deps.x402Handler;
-            if (!x402Handler && keypair && resolveMode(env) === "x402") {
+            if (!x402Handler && keypair && x402Enabled) {
               x402Handler = createSolanaX402Handler({
                 keypair,
                 budget,
-                getRecentBlockhash: async () => "11111111111111111111111111111111",
               });
             }
 
             const cgClient = new CoinGeckoClient({
               mode: resolveMode(env),
+              x402Enabled,
               apiKey: env.COINGECKO_API_KEY,
               fetchFn: deps.fetchFn,
               x402Handler,
@@ -198,30 +200,18 @@ export function createAppHandler(deps: AppDependencies = {}) {
           dailyUsd: Number(env.X402_DAILY_BUDGET_USD || "1.0"),
         });
 
+        const x402Enabled = resolveMode(env) === "x402" || env.X402_ENABLED === "true";
         let x402Handler = deps.x402Handler;
-        if (!x402Handler && keypair && resolveMode(env) === "x402") {
+        if (!x402Handler && keypair && x402Enabled) {
           x402Handler = createSolanaX402Handler({
             keypair,
             budget,
-            getRecentBlockhash: async () => {
-              const res = await (deps.fetchFn || fetch)(rpcUrl, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  jsonrpc: "2.0",
-                  id: 1,
-                  method: "getLatestBlockhash",
-                  params: [{ commitment: "confirmed" }],
-                }),
-              });
-              const data = (await res.json()) as { result?: { value?: { blockhash?: string } } };
-              return data.result?.value?.blockhash || "11111111111111111111111111111111";
-            },
           });
         }
 
         const cgClient = new CoinGeckoClient({
           mode: resolveMode(env),
+          x402Enabled,
           apiKey: env.COINGECKO_API_KEY,
           fetchFn: deps.fetchFn,
           x402Handler,

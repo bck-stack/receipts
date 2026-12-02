@@ -9,6 +9,7 @@ import {
   sealEvidenceBundleOnSolana,
   verifyMemoOnChain,
 } from "../src/solana/memo.js";
+import { CoinGeckoClient, isX402SupportedPath } from "../src/coingecko/client.js";
 import { loadSolanaKeypair } from "../src/solana/wallet.js";
 import { createSolanaX402Handler } from "../src/solana/x402.js";
 
@@ -38,42 +39,83 @@ describe("Solana: budgets, x402 payer, and memo seal", () => {
     ).toThrow(BudgetExceededError);
   });
 
-  it("handles 402 x402 challenge with signed Solana payment header", async () => {
+  it("routes only the 5 CoinGecko x402 endpoints via /x402 and handles official v2 402 -> PAYMENT-SIGNATURE -> 200", async () => {
+    expect(isX402SupportedPath("/simple/price?ids=solana")).toBe(true);
+    expect(isX402SupportedPath("/onchain/simple/networks/solana/token_price/abc")).toBe(true);
+    expect(isX402SupportedPath("/onchain/search/pools?query=JUP")).toBe(true);
+    expect(isX402SupportedPath("/onchain/networks/solana/trending_pools")).toBe(true);
+    expect(isX402SupportedPath("/onchain/networks/solana/tokens/abc")).toBe(true);
+    expect(isX402SupportedPath("/onchain/networks/solana/tokens/abc/info")).toBe(false);
+    expect(isX402SupportedPath("/onchain/networks/solana/tokens/abc/top_holders")).toBe(false);
+    expect(isX402SupportedPath("/coins/jupiter-exchange-solana")).toBe(false);
+
     const kp = Keypair.generate();
     const tracker = new X402BudgetTracker({ perCheckUsd: 0.05, dailyUsd: 1.0 });
-    const payer = createSolanaX402Handler({
-      keypair: kp,
-      budget: tracker,
-      getRecentBlockhash: async () => "11111111111111111111111111111111",
-    });
+    const payer = createSolanaX402Handler({ keypair: kp, budget: tracker });
 
-    const challenge = new Response(
-      JSON.stringify({
-        accepts: [
-          {
-            scheme: "exact",
-            network: "solana-mainnet",
-            maxAmountRequired: "5000",
-            payTo: kp.publicKey.toBase58(),
-          },
-        ],
-      }),
-      { status: 402 }
-    );
-
-    let sawPaymentSig = false;
-    const paid = await payer.payAndRetry({
-      url: "https://pro-api.coingecko.com/api/v3/x402/simple/price?ids=solana&vs_currencies=usd",
-      challengeResponse: challenge,
-      fetchFn: async (_url, init) => {
-        const hdrs = (init?.headers || {}) as Record<string, string>;
-        sawPaymentSig = Boolean(hdrs["PAYMENT-SIGNATURE"]);
-        return new Response(JSON.stringify({ solana: { usd: 72.3 } }), { status: 200 });
+    const paymentRequiredObj = {
+      x402Version: 2,
+      resource: {
+        url: "https://pro-api.coingecko.com/api/v3/x402/simple/price?ids=solana&vs_currencies=usd",
+        mimeType: "application/json",
       },
+      accepts: [
+        {
+          scheme: "exact",
+          network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+          amount: "5000",
+          asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          payTo: "8XhngTRitTcUJMiaDJ6azw8GRSiFPpwhnmV3HYQLHUpL",
+          maxTimeoutSeconds: 60,
+          extra: {
+            feePayer: "D6ZhtNQ5nT9ZnTHUbqXZsTx5MH2rPFiBBggX4hY1WePM",
+          },
+        },
+      ],
+    };
+    const settleObj = {
+      success: true,
+      transaction: "5x402MockedSolanaSettlementSig999",
+      network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+    };
+
+    const seenCalls: Array<{ url: string; hasProKey: boolean; hasPaymentSig: boolean }> = [];
+    const client = new CoinGeckoClient({
+      mode: "pro",
+      x402Enabled: true,
+      apiKey: "CG-pro-fallback",
+      x402Handler: payer,
+      fetchFn: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const u = String(input);
+        const hdrs = (init?.headers || {}) as Record<string, string>;
+        const hasProKey = Boolean(hdrs["x-cg-pro-api-key"]);
+        const hasPaymentSig = Boolean(hdrs["PAYMENT-SIGNATURE"] || hdrs["X-PAYMENT"]);
+        seenCalls.push({ url: u, hasProKey, hasPaymentSig });
+
+        if (u.includes("/x402/") && !hasPaymentSig) {
+          return new Response(JSON.stringify({ error: "Payment required" }), {
+            status: 402,
+            headers: {
+              "payment-required": Buffer.from(JSON.stringify(paymentRequiredObj)).toString("base64"),
+            },
+          });
+        }
+        return new Response(JSON.stringify({ solana: { usd: 72.3 } }), {
+          status: 200,
+          headers: {
+            "PAYMENT-RESPONSE": Buffer.from(JSON.stringify(settleObj)).toString("base64"),
+          },
+        });
+      }) as typeof fetch,
     });
-    expect(sawPaymentSig).toBe(true);
-    expect(paid.paidUsd).toBe(0.005);
-    expect(paid.paymentTx.length).toBeGreaterThan(10);
+
+    const ev = await client.getSimplePrice(["solana"]);
+    expect(ev.mode).toBe("x402");
+    expect(ev.paidUsd).toBe(0.005);
+    expect(ev.paymentTx).toBe("5x402MockedSolanaSettlementSig999");
+    expect(seenCalls.length).toBe(2);
+    expect(seenCalls[0].hasProKey).toBe(false);
+    expect(seenCalls[1].hasPaymentSig).toBe(true);
   });
 
   it("builds, signs, sends, and verifies Memo seal transactions with mocked RPC", async () => {

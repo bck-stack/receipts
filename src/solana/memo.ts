@@ -12,17 +12,88 @@ export const MEMO_PROGRAM_ID = new PublicKey(
   "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"
 );
 
+export interface MemoSimulationResult {
+  ok: boolean;
+  err: unknown;
+  logs: string[];
+  unitsConsumed: number | null;
+  recentBlockhash: string;
+}
+
 export interface MemoRpcClient {
   getLatestBlockhash(): Promise<{ blockhash: string; lastValidBlockHeight: number }>;
   sendRawTransaction(rawTx: Uint8Array): Promise<string>;
+  simulateRawTransaction?(rawTx: Uint8Array): Promise<MemoSimulationResult>;
 }
 
-export function createConnectionMemoRpc(rpcUrl: string): MemoRpcClient {
-  const conn = new Connection(rpcUrl, "confirmed");
+export function createConnectionMemoRpc(rpcUrl: string, fetchFn?: typeof fetch): MemoRpcClient {
+  const f = fetchFn ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
   return {
-    getLatestBlockhash: () => conn.getLatestBlockhash("confirmed"),
-    sendRawTransaction: (rawTx) =>
-      conn.sendRawTransaction(rawTx, { skipPreflight: false }),
+    async getLatestBlockhash() {
+      const res = await f(rpcUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "getLatestBlockhash",
+          params: [{ commitment: "confirmed" }],
+        }),
+      });
+      const json = (await res.json()) as {
+        result?: { value?: { blockhash: string; lastValidBlockHeight: number } };
+        error?: { message?: string };
+      };
+      if (!json.result?.value?.blockhash) {
+        throw new Error(`getLatestBlockhash failed: ${json.error?.message || res.status}`);
+      }
+      return json.result.value;
+    },
+    async sendRawTransaction(rawTx) {
+      const b64 = Buffer.from(rawTx).toString("base64");
+      const res = await f(rpcUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "sendTransaction",
+          params: [b64, { encoding: "base64", skipPreflight: false, preflightCommitment: "confirmed" }],
+        }),
+      });
+      const json = (await res.json()) as { result?: string; error?: { message?: string } };
+      if (!json.result) {
+        throw new Error(`sendTransaction failed: ${json.error?.message || res.status}`);
+      }
+      return json.result;
+    },
+    async simulateRawTransaction(rawTx) {
+      const b64 = Buffer.from(rawTx).toString("base64");
+      const res = await f(rpcUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "simulateTransaction",
+          params: [b64, { encoding: "base64", sigVerify: false, replaceRecentBlockhash: false }],
+        }),
+      });
+      const json = (await res.json()) as {
+        result?: { value?: { err: unknown; logs?: string[]; unitsConsumed?: number } };
+        error?: { message?: string };
+      };
+      if (!json.result?.value) {
+        throw new Error(`simulateTransaction failed: ${json.error?.message || res.status}`);
+      }
+      return {
+        ok: json.result.value.err === null,
+        err: json.result.value.err,
+        logs: json.result.value.logs || [],
+        unitsConsumed: json.result.value.unitsConsumed ?? null,
+        recentBlockhash: "",
+      };
+    },
   };
 }
 
@@ -68,6 +139,26 @@ export async function sealEvidenceBundleOnSolana(params: {
       explorerUrl: explorerTxUrl(signature, network),
     },
   };
+}
+
+export async function simulateSealMemoOnSolana(params: {
+  memoText: string;
+  payer: Keypair;
+  rpcUrl: string;
+  rpcClient?: MemoRpcClient;
+}): Promise<MemoSimulationResult> {
+  const rpc = params.rpcClient || createConnectionMemoRpc(params.rpcUrl);
+  const { blockhash } = await rpc.getLatestBlockhash();
+  const tx = buildSealMemoTransaction({
+    payer: params.payer,
+    memoText: params.memoText,
+    recentBlockhash: blockhash,
+  });
+  if (!rpc.simulateRawTransaction) {
+    throw new Error("RPC client does not implement simulateRawTransaction");
+  }
+  const sim = await rpc.simulateRawTransaction(tx.serialize());
+  return { ...sim, recentBlockhash: blockhash };
 }
 
 export async function verifyMemoOnChain(params: {
