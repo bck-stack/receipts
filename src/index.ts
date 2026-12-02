@@ -10,6 +10,7 @@ import { BudgetExceededError, X402BudgetTracker } from "./solana/budget.js";
 import { sealEvidenceBundleOnSolana, verifyMemoOnChain } from "./solana/memo.js";
 import { loadSolanaKeypair } from "./solana/wallet.js";
 import { createSolanaX402Handler } from "./solana/x402.js";
+import { renderHomePage, renderOgSvg, renderSharePage } from "./web/ui.js";
 
 export interface Env {
   RECEIPTS_KV?: KVNamespace;
@@ -67,6 +68,108 @@ export function createAppHandler(deps: AppDependencies = {}) {
         ok: true,
         service: "receipts",
         mode: resolveMode(env),
+      });
+    }
+
+    if (request.method === "GET" && url.pathname === "/") {
+      return new Response(renderHomePage(), {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      });
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/check/stream") {
+      let postText = "";
+      try {
+        const body = (await request.json()) as { post?: string };
+        postText = String(body?.post || "").trim();
+      } catch {
+        return Response.json({ error: "Invalid JSON body." }, { status: 400 });
+      }
+      if (!postText) {
+        return Response.json({ error: "Please paste a crypto post or token address." }, { status: 400 });
+      }
+
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        async start(controller) {
+          const emit = (obj: unknown) =>
+            controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
+          try {
+            const extracted = await extractClaims(postText, {
+              openRouterApiKey: env.OPENROUTER_API_KEY,
+              openRouterModel: env.OPENROUTER_MODEL,
+              fetchFn: deps.fetchFn,
+            });
+            emit({
+              step: "extracted",
+              message: `Found ${extracted.claims.length} claims${extracted.tokenQuery.ticker ? ` for $${extracted.tokenQuery.ticker}` : ""}.`,
+            });
+
+            const keypair = loadSolanaKeypair(env.SOLANA_WALLET_SECRET);
+            const rpcUrl = env.SOLANA_RPC_URL || "https://api.devnet.solana.com";
+            const budget = new X402BudgetTracker({
+              perCheckUsd: Number(env.X402_PER_CHECK_BUDGET_USD || "0.05"),
+              dailyUsd: Number(env.X402_DAILY_BUDGET_USD || "1.0"),
+            });
+            let x402Handler = deps.x402Handler;
+            if (!x402Handler && keypair && resolveMode(env) === "x402") {
+              x402Handler = createSolanaX402Handler({
+                keypair,
+                budget,
+                getRecentBlockhash: async () => "11111111111111111111111111111111",
+              });
+            }
+
+            const cgClient = new CoinGeckoClient({
+              mode: resolveMode(env),
+              apiKey: env.COINGECKO_API_KEY,
+              fetchFn: deps.fetchFn,
+              x402Handler,
+            });
+            emit({ step: "fetching", message: "Checking CoinGecko pools, holders, and security info..." });
+            const snapshot = await resolveTokenEvidence(cgClient, extracted.tokenQuery, {
+              includeTrending: extracted.claims.some((c) => c.type === "trending"),
+            });
+            const verdicts = evaluateAllClaims(extracted.claims, snapshot);
+            for (const v of verdicts) {
+              v.sentence = await summarizeVerdict(v, {
+                openRouterApiKey: env.OPENROUTER_API_KEY,
+                openRouterModel: env.OPENROUTER_MODEL,
+                fetchFn: deps.fetchFn,
+              });
+            }
+            emit({ step: "sealing", message: "Hashing evidence bundle..." });
+            let bundle = await buildEvidenceBundle({
+              id: makeBundleId(),
+              inputPost: postText,
+              snapshot,
+              verdicts,
+            });
+            if (deps.sealBundleFn) {
+              bundle = await deps.sealBundleFn(bundle, env);
+            } else if (keypair) {
+              try {
+                bundle = await sealEvidenceBundleOnSolana({ bundle, payer: keypair, rpcUrl });
+              } catch {
+                // keep unsealed
+              }
+            }
+            await store.put(bundle);
+            emit({ step: "done", bundle });
+          } catch (err) {
+            emit({
+              step: "error",
+              error: err instanceof Error ? err.message : "Unable to check post right now.",
+            });
+          } finally {
+            controller.close();
+          }
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { "Content-Type": "application/x-ndjson; charset=utf-8" },
       });
     }
 
@@ -208,6 +311,26 @@ export function createAppHandler(deps: AppDependencies = {}) {
       const bundle = await store.get(jsonBundleMatch[1]);
       if (!bundle) return Response.json({ error: "Receipt not found." }, { status: 404 });
       return Response.json(bundle);
+    }
+
+    const ogMatch = url.pathname.match(/^\/r\/([A-Za-z0-9_-]+)\/og\.svg$/);
+    if (ogMatch) {
+      const bundle = await store.get(ogMatch[1]);
+      if (!bundle) return new Response("Not found", { status: 404 });
+      return new Response(renderOgSvg(bundle), {
+        status: 200,
+        headers: { "Content-Type": "image/svg+xml; charset=utf-8" },
+      });
+    }
+
+    const htmlShareMatch = url.pathname.match(/^\/r\/([A-Za-z0-9_-]+)$/);
+    if (htmlShareMatch) {
+      const bundle = await store.get(htmlShareMatch[1]);
+      if (!bundle) return new Response("Receipt not found", { status: 404 });
+      return new Response(renderSharePage(bundle, url.origin), {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      });
     }
 
     return new Response("Receipts Worker ready", { status: 200 });
