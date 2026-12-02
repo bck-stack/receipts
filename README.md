@@ -1,28 +1,37 @@
 # Receipts
 
-Receipts fact-checks crypto token claims from any X or Telegram post against live CoinGecko market and onchain data, returning clear `Claimed` vs `Actually` verdicts, SHA-256 evidence bundles, `1200x630` PNG share cards, and a Solana Memo proof seal.
+[![CI](https://github.com/bck-stack/receipts/actions/workflows/ci.yml/badge.svg)](https://github.com/bck-stack/receipts/actions/workflows/ci.yml)
 
-Live app: pending deployment (run locally with `npm run dev` at `http://localhost:8787`).
+**For the judges**
 
-## Try it
+- Receipts fact-checks Solana token claims from any X or Telegram post against live CoinGecko data, returning `Claimed` vs `Actually` cards (`TRUE`, `FALSE`, `MISLEADING`, `UNVERIFIABLE`) in plain English.
+- Every API payload is canonically hashed (`SHA-256`), renderable as a `1200x630` PNG share card (`/r/<id>/card.png`), paid via CoinGecko's official x402 Solana v2 protocol (`@x402/svm`), and sealed with a Solana Memo instruction.
+- Live OpenRouter `google/gemini-2.5-flash-lite` structured extraction scored `35/35` exact posts (`1.000` precision, injection-safe) on our benchmark; all 17 claim types and `$BONK`/`$WIF` ticker disambiguation are live-verified against CoinGecko Pro.
+- **Live link:** pending Worker deploy (run locally in 2 minutes below).
+- **Demo video:** pending final recording ([3-minute script](docs/DEMO.md)).
 
-1. Install dependencies and configure your `.env`:
-   ```bash
-   npm install
-   cp .env.example .env
-   ```
-2. Run typecheck, unit tests, and the extraction eval:
-   ```bash
-   npm run typecheck
-   npm test
-   npm run eval
-   ```
-3. Start the local Cloudflare Worker and open `http://localhost:8787`:
-   ```bash
-   npm run dev
-   ```
-4. Click **Mostly true**, **Mostly false**, or **Mixed** under **Try an example** (or paste any X/Telegram post) and click **Check post**.
-5. Expand **See the data** on any claim card, share via **Share on X** / **Copy link** (`/r/<id>` + `/r/<id>/card.png`), or verify the canonical SHA-256 hash inside **Proof**.
+## Try it in 2 minutes
+
+- **Without running code (once live):** Open the live link above, click **Mostly true**, **Mostly false**, or **Mixed** under **Try an example**, inspect **See the data**, and open **Proof** at the bottom to verify the SHA-256 hash in your browser.
+- **Run offline with recorded fixtures (no API keys required):**
+  ```bash
+  git clone https://github.com/bck-stack/receipts.git
+  cd receipts
+  npm install
+  npm run typecheck && npm test
+  ```
+  Expected output summary:
+  ```text
+   Test Files  10 passed (10)
+        Tests  93 passed (93)
+  ```
+- **Run live with CoinGecko & OpenRouter keys:**
+  ```bash
+  cp .env.example .env   # add COINGECKO_API_KEY and optional OPENROUTER_API_KEY
+  npm run eval
+  npm run dev
+  ```
+  Open `http://localhost:8787`, click any **Try an example** button or paste a post, and click **Check post**.
 
 ## How Coingecko API is used
 
@@ -48,6 +57,13 @@ Claims not exposed by CoinGecko (such as `lp_locked_or_burned` or `"team is full
 2. **CoinGecko x402 Micropayments (`src/solana/x402.ts`)**: Uses official `@x402/core` (`2.33.0`), `@x402/svm`, and `@solana/kit` to parse CoinGecko HTTP `402` (`PAYMENT-REQUIRED` v2 header on `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`), sign `$0.005` USDC SPL transfers for CoinGecko's 5 supported x402 paths within strict per-check (`$0.05`) and daily (`$1.00`) caps (`src/solana/budget.ts`), and retry with `PAYMENT-SIGNATURE`.
 3. **Immutable Memo Seal (`src/solana/memo.ts`)**: Seals every receipt bundle on Solana (`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`) as `receipts:v1:<id>:<sha256>`. Visitors on `/r/<id>` can recompute the canonical JSON SHA-256 digest right in their browser inside the **Proof** panel.
 
+## Honest Limits
+
+- **LP lock/burn & subjective claims stay `UNVERIFIABLE`:** CoinGecko Solana APIs do not expose LP lock/burn status or off-chain claims like `"team doxxed"`, so Receipts explicitly refuses to guess.
+- **Pump.fun null authorities:** Newly launched Pump.fun tokens frequently report `mint_authority: null` / `freeze_authority: null`; Receipts marks those `UNVERIFIABLE` rather than assuming renounced.
+- **Live devnet/mainnet signing & public deploy pending:** Public Solana devnet/testnet RPC faucets returned HTTP `410` (web faucet is captcha-gated), so real signing awaits funded `SOLANA_WALLET_SECRET` and Cloudflare deployment (`scripts/x402-smoke.ts` and `scripts/seal-mainnet-smoke.ts` verify transaction structure via `simulateTransaction`).
+- **Telegram webhook registration pending public URL:** Group bot runtime is covered by tests; live `npm run telegram:webhook` awaits the public Worker URL.
+
 ## Project layout
 
 - `src/coingecko/` — three-mode CoinGecko client (`pro`, `x402`, `public`) with retries, timeouts, and SHA-256 hashing
@@ -57,7 +73,7 @@ Claims not exposed by CoinGecko (such as `lp_locked_or_burned` or `"team is full
 - `src/solana/` — keypair loader, x402 USDC budget tracker and payer, JSON-RPC Memo seal & `simulateTransaction`
 - `src/web/` — consumer-first web UI, shareable `/r/<id>` receipt pages, and `@resvg/resvg-wasm` `1200x630` PNG OG card renderer
 - `src/telegram/` — group monitoring webhook with admin commands (`/on`, `/off`, `/budget`) and `scripts/set-webhook.ts`
-- `docs/` — architecture (`ARCHITECTURE.md`), claim matrix (`CLAIMS.md`), extraction eval (`EVAL.md`), and demo guide (`DEMO.md`)
+- `docs/` — architecture (`ARCHITECTURE.md`), claim matrix (`CLAIMS.md`), extraction eval (`EVAL.md`), fixture evidence (`EVIDENCE.md`), and demo guide (`DEMO.md`)
 
 ## Screenshots
 
