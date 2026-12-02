@@ -1,6 +1,7 @@
 # secrets
 .env
 .env.*
+.dev.vars
 !.env.example
 *.keypair.json
 id.json

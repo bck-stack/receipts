@@ -77,7 +77,7 @@ export class CoinGeckoClient {
   constructor(options: CoinGeckoClientOptions) {
     this.mode = options.mode;
     this.apiKey = (options.apiKey || "").trim();
-    this.fetchFn = options.fetchFn || fetch;
+    this.fetchFn = options.fetchFn || ((input, init) => fetch(input, init));
     this.timeoutMs = options.timeoutMs ?? 12_000;
     this.maxRetries = options.maxRetries ?? 3;
     this.baseDelayMs = options.baseDelayMs ?? 300;

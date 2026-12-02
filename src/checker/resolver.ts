@@ -94,7 +94,11 @@ export async function resolveTokenEvidence(
   let tokenData: FetchedEvidence<TokenDataResponse>;
   try {
     tokenData = await client.getTokenData(address, "solana");
-  } catch {
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    if (detail.includes("429")) {
+      throw new TokenResolutionError("CoinGecko rate limit reached. Please retry in a few seconds.");
+    }
     throw new TokenResolutionError(`Solana token ${address} was not found in CoinGecko.`);
   }
 
