@@ -1,0 +1,46 @@
+{
+  "request_url": "https://api.geckoterminal.com/api/v2/networks/solana/tokens/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+  "recorded_at": "2026-12-02T18:08:09.312Z",
+  "status_code": 200,
+  "body": {
+    "data": {
+      "id": "solana_EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+      "type": "token",
+      "attributes": {
+        "address": "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+        "name": "dogwifhat",
+        "symbol": "$WIF",
+        "decimals": 6,
+        "image_url": "https://coin-images.coingecko.com/coins/images/33566/large/dogwifhat.jpg?1702499428",
+        "coingecko_coin_id": "dogwifcoin",
+        "total_supply": "998836272334855.0",
+        "normalized_total_supply": "998836272.334855",
+        "price_usd": "0.1393324299",
+        "fdv_usd": "139170284.903431",
+        "total_reserve_in_usd": "2713775.070205441190620356224984275065929216121739728035589148814320005902757865298818719425677718702664",
+        "volume_usd": {
+          "h24": "262270.96818352"
+        },
+        "market_cap_usd": "139182841.495358"
+      },
+      "relationships": {
+        "top_pools": {
+          "data": [
+            {
+              "id": "solana_EP2ib6dYdEeqD8MfE2ezHCxX3kP3K2eLKkirfPm5eyMx",
+              "type": "pool"
+            },
+            {
+              "id": "solana_D6NdKrKNQPmRZCCnG1GqXtF7MMoHB7qR6GU5TkG59Qz1",
+              "type": "pool"
+            },
+            {
+              "id": "solana_6YxMPqMWHVq6NNdfH2cgJFWjK6fwa5KUbixgszauenbP",
+              "type": "pool"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

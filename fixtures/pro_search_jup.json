@@ -1,0 +1,126 @@
+{
+  "request_url": "https://pro-api.coingecko.com/api/v3/search?query=JUP",
+  "recorded_at": "2026-12-02T18:07:56.132Z",
+  "status_code": 200,
+  "body": {
+    "coins": [
+      {
+        "id": "jupiter-exchange-solana",
+        "name": "Jupiter",
+        "api_symbol": "jupiter-exchange-solana",
+        "symbol": "JUP",
+        "market_cap_rank": 77,
+        "thumb": "https://coin-images.coingecko.com/coins/images/34188/thumb/jup.png",
+        "large": "https://coin-images.coingecko.com/coins/images/34188/large/jup.png"
+      },
+      {
+        "id": "jupusd",
+        "name": "JupUSD",
+        "api_symbol": "jupusd",
+        "symbol": "JUPUSD",
+        "market_cap_rank": 473,
+        "thumb": "https://coin-images.coingecko.com/coins/images/70636/thumb/icon.png",
+        "large": "https://coin-images.coingecko.com/coins/images/70636/large/icon.png"
+      },
+      {
+        "id": "solv-protocol-solvbtc-jupiter",
+        "name": "Solv Protocol SolvBTC Jupiter",
+        "api_symbol": "solv-protocol-solvbtc-jupiter",
+        "symbol": "SOLVBTC.JUP",
+        "market_cap_rank": 3596,
+        "thumb": "https://coin-images.coingecko.com/coins/images/54834/thumb/solvBTC_Jupiter.png",
+        "large": "https://coin-images.coingecko.com/coins/images/54834/large/solvBTC_Jupiter.png"
+      },
+      {
+        "id": "jupiter",
+        "name": "Jupiter Project",
+        "api_symbol": "jupiter",
+        "symbol": "JUP",
+        "market_cap_rank": 4973,
+        "thumb": "https://coin-images.coingecko.com/coins/images/10351/thumb/logo512.png",
+        "large": "https://coin-images.coingecko.com/coins/images/10351/large/logo512.png"
+      },
+      {
+        "id": "jupiter-cat",
+        "name": "Jupiter Cat",
+        "api_symbol": "jupiter-cat",
+        "symbol": "JUPCAT",
+        "market_cap_rank": 5680,
+        "thumb": "https://coin-images.coingecko.com/coins/images/102178482/thumb/IMG_2199.jpeg",
+        "large": "https://coin-images.coingecko.com/coins/images/102178482/large/IMG_2199.jpeg"
+      },
+      {
+        "id": "jup-pad",
+        "name": "JUP PAD",
+        "api_symbol": "jup-pad",
+        "symbol": "JPAD",
+        "market_cap_rank": 10471,
+        "thumb": "https://coin-images.coingecko.com/coins/images/102179480/thumb/6zjykdy6yus54nu2rpyf6zs5nx01.",
+        "large": "https://coin-images.coingecko.com/coins/images/102179480/large/6zjykdy6yus54nu2rpyf6zs5nx01."
+      },
+      {
+        "id": "burning-jup",
+        "name": "Burning Jup",
+        "api_symbol": "burning-jup",
+        "symbol": "BURN",
+        "market_cap_rank": 12230,
+        "thumb": "https://coin-images.coingecko.com/coins/images/69570/thumb/Burn.jpg",
+        "large": "https://coin-images.coingecko.com/coins/images/69570/large/Burn.jpg"
+      },
+      {
+        "id": "mockjup",
+        "name": "mockJUP",
+        "api_symbol": "mockjup",
+        "symbol": "MOCKJUP",
+        "market_cap_rank": null,
+        "thumb": "https://coin-images.coingecko.com/coins/images/34705/thumb/image_%281%29.jpg",
+        "large": "https://coin-images.coingecko.com/coins/images/34705/large/image_%281%29.jpg"
+      },
+      {
+        "id": "jupiter-staked-sol",
+        "name": "Jupiter Staked SOL",
+        "api_symbol": "jupiter-staked-sol",
+        "symbol": "JUPSOL",
+        "market_cap_rank": null,
+        "thumb": "https://coin-images.coingecko.com/coins/images/37482/thumb/jupsol.png",
+        "large": "https://coin-images.coingecko.com/coins/images/37482/large/jupsol.png"
+      },
+      {
+        "id": "jupiter-meta-data-token",
+        "name": "Jupiter Meta Data Token",
+        "api_symbol": "jupiter-meta-data-token",
+        "symbol": "JMDT",
+        "market_cap_rank": null,
+        "thumb": "https://coin-images.coingecko.com/coins/images/102174044/thumb/logo_200x200.png",
+        "large": "https://coin-images.coingecko.com/coins/images/102174044/large/logo_200x200.png"
+      },
+      {
+        "id": "jupiter-perpetuals-liquidity-provider-token",
+        "name": "Jupiter Perpetuals Liquidity Provider Token",
+        "api_symbol": "jupiter-perpetuals-liquidity-provider-token",
+        "symbol": "JLP",
+        "market_cap_rank": null,
+        "thumb": "https://coin-images.coingecko.com/coins/images/33094/thumb/jlp.png",
+        "large": "https://coin-images.coingecko.com/coins/images/33094/large/jlp.png"
+      }
+    ],
+    "rwas": [],
+    "exchanges": [
+      {
+        "id": "jup-lend-amm",
+        "name": "Jup Lend AMM",
+        "market_type": "spot",
+        "thumb": "https://coin-images.coingecko.com/markets/images/22381/thumb/open-uri20261013-56-qdbd1o.",
+        "large": "https://coin-images.coingecko.com/markets/images/22381/large/open-uri20261013-56-qdbd1o."
+      }
+    ],
+    "icos": [],
+    "categories": [
+      {
+        "id": "jupiter-dtf",
+        "name": "Jupiter DTF Launchpad"
+      }
+    ],
+    "nfts": []
+  }
+}

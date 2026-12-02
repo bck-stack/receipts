@@ -1,0 +1,13 @@
+{
+  "request_url": "https://pro-api.coingecko.com/api/v3/simple/price?ids=jupiter-exchange-solana&vs_currencies=usd&include_market_cap=true&include_24hr_vol=true&include_24hr_change=true",
+  "recorded_at": "2026-12-02T18:07:56.346Z",
+  "status_code": 200,
+  "body": {
+    "jupiter-exchange-solana": {
+      "usd": 0.237138,
+      "usd_market_cap": 787783984.3809826,
+      "usd_24h_vol": 42472093.51889373,
+      "usd_24h_change": -3.938295449596186
+    }
+  }
+}

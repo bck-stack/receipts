@@ -1,0 +1,46 @@
+{
+  "request_url": "https://api.geckoterminal.com/api/v2/networks/solana/tokens/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+  "recorded_at": "2026-12-02T18:07:53.427Z",
+  "status_code": 200,
+  "body": {
+    "data": {
+      "id": "solana_JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+      "type": "token",
+      "attributes": {
+        "address": "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+        "name": "Jupiter",
+        "symbol": "JUP",
+        "decimals": 6,
+        "image_url": "https://coin-images.coingecko.com/coins/images/34188/large/jup.png?1704266489",
+        "coingecko_coin_id": "jupiter-exchange-solana",
+        "total_supply": "6861485400283845.0",
+        "normalized_total_supply": "6861485400.28384",
+        "price_usd": "0.2385195844",
+        "fdv_usd": "1636598646.29933",
+        "total_reserve_in_usd": "3514488.56668494003196688204690303326147735473267099293903826745150510273779689297234866691065",
+        "volume_usd": {
+          "h24": "3507153.25487837"
+        },
+        "market_cap_usd": "791734563.2208"
+      },
+      "relationships": {
+        "top_pools": {
+          "data": [
+            {
+              "id": "solana_C8Gr6AUuq9hEdSYJzoEpNcdjpojPZwqG5MtQbeouNNwg",
+              "type": "pool"
+            },
+            {
+              "id": "solana_C1MgLojNLWBKADvu9BHdtgzz1oZX4dZ5zGdGcgvvW8Wz",
+              "type": "pool"
+            },
+            {
+              "id": "solana_Et6HnPjetV8AzmxNAfzKJ6ax5VM82ZB7phY465Ns5iZW",
+              "type": "pool"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

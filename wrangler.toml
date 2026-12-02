@@ -1,0 +1,9 @@
+name = "receipts"
+main = "src/index.ts"
+compatibility_date = "2025-02-14"
+compatibility_flags = ["nodejs_compat"]
+
+[[kv_namespaces]]
+binding = "RECEIPTS_KV"
+id = "local-receipts-kv"
+preview_id = "local-receipts-kv"

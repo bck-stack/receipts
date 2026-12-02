@@ -1,0 +1,52 @@
+{
+  "request_url": "https://api.geckoterminal.com/api/v2/networks/solana/tokens/GeGrjnLfeHs5snvTRrVZMcHjtKbceiZ5iLa2m8Uvpump",
+  "recorded_at": "2026-12-02T18:08:54.562Z",
+  "status_code": 200,
+  "body": {
+    "data": {
+      "id": "solana_GeGrjnLfeHs5snvTRrVZMcHjtKbceiZ5iLa2m8Uvpump",
+      "type": "token",
+      "attributes": {
+        "address": "GeGrjnLfeHs5snvTRrVZMcHjtKbceiZ5iLa2m8Uvpump",
+        "name": "BuffettCoin",
+        "symbol": "BUFFETT",
+        "decimals": 6,
+        "image_url": "https://assets.geckoterminal.com/c5aw97gbb7x6om04lofz6w38mpcb",
+        "coingecko_coin_id": null,
+        "total_supply": "1000000000000000.0",
+        "normalized_total_supply": "1000000000.0",
+        "price_usd": "0.00004875527793",
+        "fdv_usd": "48755.277934974",
+        "total_reserve_in_usd": "15236.8292609110868662305388246",
+        "volume_usd": {
+          "h24": "7177768.72388133"
+        },
+        "market_cap_usd": null,
+        "launchpad_details": {
+          "graduation_percentage": 100,
+          "completed": true,
+          "completed_at": "2026-12-01T23:06:18.000Z",
+          "migrated_destination_pool_address": "HbF4gZka29r4tdUf7eJ17i3HfcfrzfK4rfTNGGtN8y4j"
+        }
+      },
+      "relationships": {
+        "top_pools": {
+          "data": [
+            {
+              "id": "solana_HbF4gZka29r4tdUf7eJ17i3HfcfrzfK4rfTNGGtN8y4j",
+              "type": "pool"
+            },
+            {
+              "id": "solana_56j4RiC6qjXfNMqZtPAQaUxKipuXTGtDpoUpRFeo1Q3e",
+              "type": "pool"
+            },
+            {
+              "id": "solana_Bn1GqMYadQJGL1e8AGhycarsiJGKni8tgdbzjDGvLzCE",
+              "type": "pool"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
