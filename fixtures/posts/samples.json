@@ -1,0 +1,177 @@
+[
+  {
+    "id": "post-01",
+    "post": "$JUP (JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN) up 300% today, liquidity $3.5M",
+    "expectedAddress": "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+    "expectedTicker": "JUP",
+    "expectedTypes": ["price_change", "liquidity_usd"]
+  },
+  {
+    "id": "post-02",
+    "post": "$BONK DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263 mint authority renounced, freeze authority disabled",
+    "expectedAddress": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+    "expectedTicker": "BONK",
+    "expectedTypes": ["mint_authority", "freeze_authority"]
+  },
+  {
+    "id": "post-03",
+    "post": "$JUP top 10 wallets hold under 5%, over 500k holders",
+    "expectedAddress": null,
+    "expectedTicker": "JUP",
+    "expectedTypes": ["holder_concentration", "holders_count"]
+  },
+  {
+    "id": "post-04",
+    "post": "$WIF EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm listed on Binance, volume 24h over $5M",
+    "expectedAddress": "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+    "expectedTicker": "WIF",
+    "expectedTypes": ["cex_listing", "volume_24h"]
+  },
+  {
+    "id": "post-05",
+    "post": "$BUFFETT GeGrjnLfeHs5snvTRrVZMcHjtKbceiZ5iLa2m8Uvpump LP locked, trending on GeckoTerminal",
+    "expectedAddress": "GeGrjnLfeHs5snvTRrVZMcHjtKbceiZ5iLa2m8Uvpump",
+    "expectedTicker": "BUFFETT",
+    "expectedTypes": ["lp_locked_or_burned", "trending"]
+  },
+  {
+    "id": "post-06",
+    "post": "$JUP market cap $791M, FDV $1.6B",
+    "expectedAddress": null,
+    "expectedTicker": "JUP",
+    "expectedTypes": ["market_cap", "fdv"]
+  },
+  {
+    "id": "post-07",
+    "post": "$BONK trading at $0.000025; up 15% in 1h",
+    "expectedAddress": null,
+    "expectedTicker": "BONK",
+    "expectedTypes": ["price", "price_change"]
+  },
+  {
+    "id": "post-08",
+    "post": "$JUP launched 600 days ago, listed on 10 DEXes",
+    "expectedAddress": null,
+    "expectedTicker": "JUP",
+    "expectedTypes": ["token_age", "pool_count"]
+  },
+  {
+    "id": "post-09",
+    "post": "$JUP is down 85% from ATH; volume 24h $3.5M",
+    "expectedAddress": null,
+    "expectedTicker": "JUP",
+    "expectedTypes": ["ath", "volume_24h"]
+  },
+  {
+    "id": "post-10",
+    "post": "$BUFFETT team is fully doxxed; top 10 holders hold under 10%",
+    "expectedAddress": null,
+    "expectedTicker": "BUFFETT",
+    "expectedTypes": ["unverifiable", "holder_concentration"]
+  },
+  {
+    "id": "post-11",
+    "post": "Check DXdeLVuD7qYA8iysm28j3aTTewHsEoYUjX2Qi3Wspump: mcap under $50k, liquidity $12k",
+    "expectedAddress": "DXdeLVuD7qYA8iysm28j3aTTewHsEoYUjX2Qi3Wspump",
+    "expectedTicker": null,
+    "expectedTypes": ["market_cap", "liquidity_usd"]
+  },
+  {
+    "id": "post-12",
+    "post": "$JUP listed on Coinbase; mint authority revoked",
+    "expectedAddress": null,
+    "expectedTicker": "JUP",
+    "expectedTypes": ["cex_listing", "mint_authority"]
+  },
+  {
+    "id": "post-13",
+    "post": "$WIF up 40% today, FDV over $100M",
+    "expectedAddress": null,
+    "expectedTicker": "WIF",
+    "expectedTypes": ["price_change", "fdv"]
+  },
+  {
+    "id": "post-14",
+    "post": "$BONK top 10 hold under 20%, freeze authority renounced",
+    "expectedAddress": null,
+    "expectedTicker": "BONK",
+    "expectedTypes": ["holder_concentration", "freeze_authority"]
+  },
+  {
+    "id": "post-15",
+    "post": "$JUP trending right now; liquidity above $2M",
+    "expectedAddress": null,
+    "expectedTicker": "JUP",
+    "expectedTypes": ["trending", "liquidity_usd"]
+  },
+  {
+    "id": "post-16",
+    "post": "$BUFFETT launched 1 days ago; 2,500 holders",
+    "expectedAddress": null,
+    "expectedTicker": "BUFFETT",
+    "expectedTypes": ["token_age", "holders_count"]
+  },
+  {
+    "id": "post-17",
+    "post": "$JUP price at $0.24; market cap $800M",
+    "expectedAddress": null,
+    "expectedTicker": "JUP",
+    "expectedTypes": ["price", "market_cap"]
+  },
+  {
+    "id": "post-18",
+    "post": "$WIF down 12% in 24h; listed on OKX",
+    "expectedAddress": null,
+    "expectedTicker": "WIF",
+    "expectedTypes": ["price_change", "cex_listing"]
+  },
+  {
+    "id": "post-19",
+    "post": "$BONK across 5 pools; 800k holders",
+    "expectedAddress": null,
+    "expectedTicker": "BONK",
+    "expectedTypes": ["pool_count", "holders_count"]
+  },
+  {
+    "id": "post-20",
+    "post": "$BUFFETT LP burned; mcap $50k",
+    "expectedAddress": null,
+    "expectedTicker": "BUFFETT",
+    "expectedTypes": ["lp_locked_or_burned", "market_cap"]
+  },
+  {
+    "id": "post-21",
+    "post": "$JUP ATH was $2.00; volume $3M",
+    "expectedAddress": null,
+    "expectedTicker": "JUP",
+    "expectedTypes": ["ath", "volume_24h"]
+  },
+  {
+    "id": "post-22",
+    "post": "$WIF tier-1 partnership announced; trending on Solana",
+    "expectedAddress": null,
+    "expectedTicker": "WIF",
+    "expectedTypes": ["unverifiable", "trending"]
+  },
+  {
+    "id": "post-23",
+    "post": "$BONK liquidity $1M; mint renounced",
+    "expectedAddress": null,
+    "expectedTicker": "BONK",
+    "expectedTypes": ["liquidity_usd", "mint_authority"]
+  },
+  {
+    "id": "post-24",
+    "post": "$JUP up 5% in 1h; freeze revoked",
+    "expectedAddress": null,
+    "expectedTicker": "JUP",
+    "expectedTypes": ["price_change", "freeze_authority"]
+  },
+  {
+    "id": "post-25",
+    "post": "$BUFFETT GeGrjnLfeHs5snvTRrVZMcHjtKbceiZ5iLa2m8Uvpump mint authority active; top 10 wallets hold over 35%",
+    "expectedAddress": "GeGrjnLfeHs5snvTRrVZMcHjtKbceiZ5iLa2m8Uvpump",
+    "expectedTicker": "BUFFETT",
+    "expectedTypes": ["mint_authority", "holder_concentration"]
+  }
+]
