@@ -25,7 +25,8 @@ export function isSentenceGrounded(sentence: string, verdict: ClaimVerdict): boo
 }
 
 export function buildTemplateSentence(verdict: ClaimVerdict): string {
-  return `${verdict.verdict}: Claimed ${verdict.claimedDisplay}; observed ${verdict.observedDisplay}. ${verdict.reason}`;
+  const clean = verdict.reason.replace(/^(TRUE|FALSE|MOSTLY TRUE|MISLEADING|UNVERIFIABLE)\s*:\s*/i, "").trim();
+  return clean || `Observed ${verdict.observedDisplay} (claimed ${verdict.claimedDisplay}).`;
 }
 
 export async function summarizeVerdict(
@@ -36,7 +37,7 @@ export async function summarizeVerdict(
   const apiKey = (options.openRouterApiKey || "").trim();
   if (!apiKey) return fallback;
 
-  const fetchFn = options.fetchFn || fetch;
+  const fetchFn = options.fetchFn ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
   try {
     const res = await fetchFn("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
@@ -45,13 +46,13 @@ export async function summarizeVerdict(
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: options.openRouterModel || "openai/gpt-4.1-mini",
+        model: options.openRouterModel || "google/gemini-2.5-flash-lite",
         temperature: 0,
         messages: [
           {
             role: "system",
             content:
-              "Write one plain sentence summarizing the claim check. Reuse only numbers from the provided evidence fields.",
+              "Write one plain sentence stating only the observed evidence without repeating the verdict word (like TRUE or FALSE). Reuse only numbers from the provided evidence fields.",
           },
           {
             role: "user",

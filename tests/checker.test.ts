@@ -126,7 +126,8 @@ describe("Checker", () => {
           { status: 200 }
         ),
     });
-    expect(sentence).toContain("TRUE:");
+    expect(sentence).toContain("CoinGecko");
+    expect(sentence).not.toContain("TRUE:");
     expect(sentence).not.toContain("999");
   });
 });
