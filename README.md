@@ -1,52 +1,68 @@
 # Receipts
 
-Receipts verifies crypto token claims from any X or Telegram post against live CoinGecko data, returning a deterministic verdict (`TRUE`, `FALSE`, `MISLEADING`, `UNVERIFIABLE`) per claim, raw API receipts with SHA-256 hashes, and an on-chain Solana Memo seal.
+Receipts fact-checks crypto token claims from any X or Telegram post against live CoinGecko market and onchain data, returning clear `Claimed` vs `Actually` verdicts, SHA-256 evidence bundles, `1200x630` PNG share cards, and a Solana Memo proof seal.
 
-Live app: pending deployment (run locally with `npm run dev`).
+Live app: pending deployment (run locally with `npm run dev` at `http://localhost:8787`).
 
-## Quick start
+## Try it
 
-```bash
-npm install
-cp .env.example .env
-npm test
-npm run dev
-```
-
-Open `http://localhost:8787`, paste a token post or click **Load sample post**, and click **Verify claims**.
+1. Install dependencies and configure your `.env`:
+   ```bash
+   npm install
+   cp .env.example .env
+   ```
+2. Run typecheck, unit tests, and the extraction eval:
+   ```bash
+   npm run typecheck
+   npm test
+   npm run eval
+   ```
+3. Start the local Cloudflare Worker and open `http://localhost:8787`:
+   ```bash
+   npm run dev
+   ```
+4. Click **Mostly true**, **Mostly false**, or **Mixed** under **Try an example** (or paste any X/Telegram post) and click **Check post**.
+5. Expand **See the data** on any claim card, share via **Share on X** / **Copy link** (`/r/<id>` + `/r/<id>/card.png`), or verify the canonical SHA-256 hash inside **Proof**.
 
 ## How Coingecko API is used
 
-Receipts connects to CoinGecko behind a unified three-mode client (`src/coingecko/client.ts`):
+Receipts connects to CoinGecko through a three-mode client (`src/coingecko/client.ts`):
 - `pro` (Analyst API key via `x-cg-pro-api-key`)
-- `x402` (keyless pay-per-request via `/api/v3/x402/...` paid in USDC on Solana)
+- `x402` (keyless Solana USDC pay-per-request via `/api/v3/x402/...` using official `@x402/core` + `@x402/svm`)
 - `public` (GeckoTerminal public fallback for local development)
 
-Endpoints queried on network `solana`:
-- `/onchain/networks/solana/tokens/{address}` and `/info` (price, FDV, market cap, liquidity, holders distribution, `mint_authority`, `freeze_authority`)
-- `/onchain/networks/solana/tokens/{address}/top_holders` and `/pools` (top holder percentages, pool reserves, 5m/15m/1h/6h/24h price changes, pool creation timestamp)
-- `/onchain/networks/solana/trending_pools` and `/onchain/search/pools` (trending status and ticker disambiguation)
-- `/coins/{id}` (CEX exchange tickers, ATH, 7d/30d change)
+Every CoinGecko endpoint and what claim types it proves (full details and tolerances in `docs/CLAIMS.md`):
+- `GET /onchain/search/pools?query=<TICKER>&network=solana` — resolves ambiguous `$TICKER` posts to the highest 24h-volume/liquidity Solana mint (`resolveTokenEvidence`)
+- `GET /onchain/networks/solana/tokens/{address}` — proves `price` (`price_usd`), `market_cap` (`market_cap_usd`), `fdv` (`fdv_usd`), `liquidity_usd` (`total_reserve_in_usd`), and `volume_24h` (`volume_usd.h24`)
+- `GET /onchain/networks/solana/tokens/{address}/info` — proves `holders_count`, `holder_concentration` (top 10 %), `mint_authority`, and `freeze_authority` (or returns `UNVERIFIABLE` when null)
+- `GET /onchain/networks/solana/tokens/{address}/top_holders` — proves custom `top N` `holder_concentration` claims (e.g. top 5 / top 20 wallets)
+- `GET /onchain/networks/solana/tokens/{address}/pools?page=1` — proves `price_change` (`m5`, `m15`, `h1`, `h6`, `h24`) with period-mismatch `MISLEADING` detection, `token_age` (`pool_created_at`), and `pool_count`
+- `GET /onchain/networks/solana/trending_pools?page=1` — proves `trending` claims on Solana
+- `GET /coins/{id}?tickers=true&market_data=true` — proves `cex_listing` (exchange tickers), `ath`, and `7d`/`30d` `price_change`
 
-Every API response is hashed with SHA-256 and stored verbatim inside the evidence bundle. Data by CoinGecko API.
+Claims not exposed by CoinGecko (such as `lp_locked_or_burned` or `"team is fully doxxed"`) are explicitly marked `UNVERIFIABLE`. Data by CoinGecko API.
 
 ## How Solana is used
 
-1. **x402 Data Payments**: When `COINGECKO_API_MODE=x402`, the agent wallet (`src/solana/x402.ts`) responds to CoinGecko HTTP `402` challenges by signing a Solana USDC payment within strict per-check (`$0.05`) and daily (`$1.00`) caps (`src/solana/budget.ts`).
-2. **Evidence Seal**: After checking claims, the agent submits a Solana Memo instruction (`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`) containing `receipts:v1:<id>:<sha256>` (`src/solana/memo.ts`). Any share page (`/r/<id>`) lets visitors recompute the canonical SHA-256 hash in the browser and compare it against the on-chain memo.
+1. **Solana Token Verification**: Fact-checks Solana mint addresses and `$TICKER` symbols (`solana` network on CoinGecko Onchain API), handling multi-token disambiguation by 24h volume and liquidity.
+2. **CoinGecko x402 Micropayments (`src/solana/x402.ts`)**: Uses official `@x402/core` (`2.33.0`), `@x402/svm`, and `@solana/kit` to parse CoinGecko HTTP `402` (`PAYMENT-REQUIRED` v2 header on `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`), sign `$0.005` USDC SPL transfers for CoinGecko's 5 supported x402 paths within strict per-check (`$0.05`) and daily (`$1.00`) caps (`src/solana/budget.ts`), and retry with `PAYMENT-SIGNATURE`.
+3. **Immutable Memo Seal (`src/solana/memo.ts`)**: Seals every receipt bundle on Solana (`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`) as `receipts:v1:<id>:<sha256>`. Visitors on `/r/<id>` can recompute the canonical JSON SHA-256 digest right in their browser inside the **Proof** panel.
 
 ## Project layout
 
-- `src/coingecko/` — three-mode CoinGecko client with retries, timeouts, and SHA-256 hashing
-- `src/claims/` — 17-type claim taxonomy, regex pre-pass, and prompt-injection-safe extractor
-- `src/checker/` — deterministic verdict engine, tolerances config, token resolver, grounded summarizer
+- `src/coingecko/` — three-mode CoinGecko client (`pro`, `x402`, `public`) with retries, timeouts, and SHA-256 hashing
+- `src/claims/` — 17-type claim taxonomy, regex pre-pass, OpenRouter `json_schema` extractor, and deterministic fallback
+- `src/checker/` — deterministic verdict engine (`10m` staleness cutoff), `$TICKER` resolver, and grounded summarizer
 - `src/bundle/` — canonical JSON serializer, SHA-256 bundler, KV/memory store
-- `src/solana/` — keypair loader, x402 USDC budget tracker and payer, Memo seal & verification
-- `src/web/` — accessible web interface, share receipt page, and OG SVG renderer
-- `src/telegram/` — group monitoring webhook with admin commands (`/on`, `/off`, `/budget`) and rate limiting
+- `src/solana/` — keypair loader, x402 USDC budget tracker and payer, JSON-RPC Memo seal & `simulateTransaction`
+- `src/web/` — consumer-first web UI, shareable `/r/<id>` receipt pages, and `@resvg/resvg-wasm` `1200x630` PNG OG card renderer
+- `src/telegram/` — group monitoring webhook with admin commands (`/on`, `/off`, `/budget`) and `scripts/set-webhook.ts`
+- `docs/` — architecture (`ARCHITECTURE.md`), claim matrix (`CLAIMS.md`), extraction eval (`EVAL.md`), and demo guide (`DEMO.md`)
 
 ## Screenshots
 
-- [Home page](docs/screenshots/home-desktop.png)
-- [Share receipt page](docs/screenshots/receipt-desktop.png)
-- [Mobile view](docs/screenshots/home-mobile.png)
+- [Home page (desktop)](docs/screenshots/home-desktop.png)
+- [Home page (mobile)](docs/screenshots/home-mobile.png)
+- [Receipt result page (desktop)](docs/screenshots/receipt-desktop.png)
+- [Receipt result page (mobile)](docs/screenshots/receipt-mobile.png)
+- [Shareable 1200x630 PNG OG card](docs/screenshots/og-card.png)

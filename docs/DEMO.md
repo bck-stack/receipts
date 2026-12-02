@@ -1,22 +1,22 @@
 # Demo Script (3 minutes)
 
-## 0:00 – 0:10 | Hook
-Show a typical Solana token post claiming huge 24h gains, locked LP, low top-10 concentration, and renounced mint authority. Explain that community mods and traders need proof in seconds, not spreadsheets.
+## 0:00 – 0:10 | Hook (10s)
+Paste or point to a viral Solana meme post claiming `"up 300% today, liquidity $500M, top 10 wallets hold under 5%"` and say:
+> "In Solana chats, hype posts travel faster than block explorers. Receipts checks every claim in seconds and gives you a permanent, cryptographic receipt link you can drop straight into the thread."
 
-## 0:10 – 0:45 | The Wow Moment
-1. Open Receipts (`http://localhost:8787`), click **Load sample post**, and click **Verify claims**.
-2. Point out the live progress steps (`Found 6 claims...`, `Checking CoinGecko pools, holders, and security info...`).
-3. Highlight the verdicts: `TRUE` for liquidity and mint authority, `FALSE` for top-10 holder concentration and 24h price change, `UNVERIFIABLE` for LP lock (with plain reason).
-4. Click **Inspect receipt #1** to show the exact CoinGecko URL, fetch timestamp, and SHA-256 digest.
+## 0:10 – 0:40 | The Wow Moment (30s)
+1. Open Receipts (`http://localhost:8787`) and click **Mostly false** (or **Mixed**) under **Try an example**.
+2. Point out the 5-second consumer hero at the top: `"3 of 3 claims don't match the data"`, coloured verdict pills, and side-by-side **Claimed** vs **Actually** boxes (`up 300%` vs observed 24h %, `$500.00M` vs real pool liquidity, `<= 5%` vs `64.63%`).
+3. Click **See the data** on one card to show the exact CoinGecko endpoint URL and UTC timestamp, then click **Share on X** or **Copy link** to open `/r/<id>` and preview `/r/<id>/card.png` (`1200x630` PNG Open Graph card).
 
-## 0:45 – 1:45 | On-chain Proof & Share Page
-1. Click **Share receipt `/r/<id>`** to open the permanent receipt page.
-2. Point out the Solana cost / Memo seal line (`receipts:v1:<id>:<sha256>`).
-3. Click **Verify SHA-256 in browser** to recompute the canonical JSON hash locally via `crypto.subtle.digest` and verify it matches the bundle and memo.
+## 0:40 – 1:45 | Ambiguity, Edge Cases & Proof (1m)
+1. Show `$BONK` or `$WIF` checked by ticker alone: Receipts disambiguates by 24h trading volume and shows `"We checked Bonk (...), the most traded token with this ticker. Wrong token? Paste its address."`
+2. Mention period-mismatch `MISLEADING` detection (claiming `"today"` using a 5-minute candle) and honest `UNVERIFIABLE` handling for unexposed metrics like `LP locked`.
+3. Scroll to the collapsed **Proof** accordion at the bottom (`<details id="proof-section">`) and click **Verify SHA-256 in browser** — the browser recomputes the canonical JSON SHA-256 locally and shows the CoinGecko x402 / Solana Memo proof.
 
-## 1:45 – 2:30 | Autonomous Group Bot & Edge Cases
-1. Show `src/telegram/bot.ts` test/webhook flow: quiet on casual messages, instant compact reply with `/r/<id>` link when claims appear, `/off`, `/on`, `/budget` admin commands.
-2. Explain deterministic edge cases: period-mismatch (`MISLEADING`), null authority fields on Pump.fun tokens (`UNVERIFIABLE`), and prompt-injection filtering.
+## 1:45 – 2:30 | Solana x402 + Telegram Group Bot (45s)
+1. Highlight `src/solana/x402.ts` (official `@x402/core` + `@x402/svm` v2 paying `$0.005` USDC on CoinGecko's x402 routes within per-check `$0.05` and daily `$1.00` caps) and `src/solana/memo.ts` (`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr` seal).
+2. Show `src/telegram/bot.ts` + `scripts/set-webhook.ts`: ignores normal chat, replies once per post with compact verdicts and `/r/<id>`, and supports `/off`, `/on`, `/budget` admin controls.
 
 ## 2:30 – 3:00 | Close
-Summarize: Data by CoinGecko API (Pro + x402 SVM), deterministic verification, canonical SHA-256 bundles sealed on Solana.
+Wrap up: zero hallucinated numbers (`npm run eval`: `35/35` exact extraction), live CoinGecko Pro + x402 verification (`Data by CoinGecko API`), and browser-verifiable SHA-256 receipts sealed on Solana.

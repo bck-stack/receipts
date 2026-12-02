@@ -90,6 +90,7 @@ body {
   color: var(--ink);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   line-height: 1.5;
+  overflow-x: hidden;
 }
 a { color: var(--link); }
 a:focus-visible, button:focus-visible, textarea:focus-visible, input:focus-visible, summary:focus-visible {
@@ -211,10 +212,11 @@ summary { cursor: pointer; font-weight: 650; font-size: 0.88rem; color: var(--li
 pre { background: #f3f1eb; padding: 11px; border-radius: 6px; overflow-x: auto; font-size: 0.78rem; border: 1px solid var(--border); white-space: pre-wrap; word-break: break-all; }
 footer { margin-top: 26px; padding-top: 14px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.84rem; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 600px) {
-  .wrap { padding: 14px 12px 44px; }
+  .wrap { padding: 14px 12px 44px; overflow-x: hidden; }
   .hero-headline { font-size: 1.24rem; }
   .compare-grid { grid-template-columns: 1fr; }
   .compare-val { font-size: 1.12rem; }
+  .actions button, .actions .btn-link { padding: 8px 11px; font-size: 0.85rem; }
 }
 `;
 
