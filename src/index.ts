@@ -6,6 +6,10 @@ import { evaluateAllClaims } from "./checker/verdict.js";
 import { extractClaims } from "./claims/extractor.js";
 import { CoinGeckoClient, type X402PaymentHandler } from "./coingecko/client.js";
 import type { CoinGeckoMode } from "./coingecko/types.js";
+import { BudgetExceededError, X402BudgetTracker } from "./solana/budget.js";
+import { sealEvidenceBundleOnSolana, verifyMemoOnChain } from "./solana/memo.js";
+import { loadSolanaKeypair } from "./solana/wallet.js";
+import { createSolanaX402Handler } from "./solana/x402.js";
 
 export interface Env {
   RECEIPTS_KV?: KVNamespace;
@@ -80,11 +84,40 @@ export function createAppHandler(deps: AppDependencies = {}) {
           fetchFn: deps.fetchFn,
         });
 
+        const keypair = loadSolanaKeypair(env.SOLANA_WALLET_SECRET);
+        const rpcUrl = env.SOLANA_RPC_URL || "https://api.devnet.solana.com";
+        const budget = new X402BudgetTracker({
+          perCheckUsd: Number(env.X402_PER_CHECK_BUDGET_USD || "0.05"),
+          dailyUsd: Number(env.X402_DAILY_BUDGET_USD || "1.0"),
+        });
+
+        let x402Handler = deps.x402Handler;
+        if (!x402Handler && keypair && resolveMode(env) === "x402") {
+          x402Handler = createSolanaX402Handler({
+            keypair,
+            budget,
+            getRecentBlockhash: async () => {
+              const res = await (deps.fetchFn || fetch)(rpcUrl, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  jsonrpc: "2.0",
+                  id: 1,
+                  method: "getLatestBlockhash",
+                  params: [{ commitment: "confirmed" }],
+                }),
+              });
+              const data = (await res.json()) as { result?: { value?: { blockhash?: string } } };
+              return data.result?.value?.blockhash || "11111111111111111111111111111111";
+            },
+          });
+        }
+
         const cgClient = new CoinGeckoClient({
           mode: resolveMode(env),
           apiKey: env.COINGECKO_API_KEY,
           fetchFn: deps.fetchFn,
-          x402Handler: deps.x402Handler,
+          x402Handler,
         });
 
         const includeTrending = extracted.claims.some((c) => c.type === "trending");
@@ -108,10 +141,23 @@ export function createAppHandler(deps: AppDependencies = {}) {
         });
         if (deps.sealBundleFn) {
           bundle = await deps.sealBundleFn(bundle, env);
+        } else if (keypair) {
+          try {
+            bundle = await sealEvidenceBundleOnSolana({
+              bundle,
+              payer: keypair,
+              rpcUrl,
+            });
+          } catch {
+            // Keep unsealed bundle if RPC fails rather than losing evidence
+          }
         }
         await store.put(bundle);
         return Response.json(bundle, { status: 200 });
       } catch (err) {
+        if (err instanceof BudgetExceededError) {
+          return Response.json({ error: err.message, code: "BUDGET_EXCEEDED" }, { status: 402 });
+        }
         if (err instanceof TokenResolutionError) {
           return Response.json({ error: err.message }, { status: 404 });
         }
@@ -131,9 +177,24 @@ export function createAppHandler(deps: AppDependencies = {}) {
       }
       const computedSha256 = await computeBundleSha256(bundle);
       const hashValid = computedSha256 === bundle.bundleSha256;
+      let memoVerified: boolean | null = null;
+      if (bundle.seal.signature) {
+        const rpcUrl =
+          bundle.seal.network === "devnet"
+            ? env.SOLANA_RPC_URL || "https://api.devnet.solana.com"
+            : env.SOLANA_MAINNET_RPC_URL || "https://api.mainnet-beta.solana.com";
+        const onChain = await verifyMemoOnChain({
+          signature: bundle.seal.signature,
+          expectedMemo: bundle.seal.memo,
+          rpcUrl,
+          fetchFn: deps.fetchFn,
+        });
+        memoVerified = onChain.verified;
+      }
       return Response.json({
         id,
         hashValid,
+        memoVerified,
         computedSha256,
         bundleSha256: bundle.bundleSha256,
         memo: bundle.seal.memo,
