@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { MemoryBundleStore } from "../src/bundle/store.js";
 import { createAppHandler } from "../src/index.js";
 import { createGroupBotState } from "../src/telegram/bot.js";
+import { normalizeWebhookUrl, registerTelegramWebhook } from "../scripts/set-webhook.js";
 
 const FIXTURES_DIR = path.resolve(process.cwd(), "fixtures");
 const JUP = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
@@ -106,5 +107,34 @@ describe("Telegram bot", () => {
       message: { message_id: 14, chat: { id: -100, type: "group" }, from: { id: 999 }, text: "/budget 0.08" },
     });
     expect(botState.perCheckBudgetUsd).toBe(0.08);
+  });
+
+  it("registers Telegram webhook URL and secret token via setWebhook helper", async () => {
+    expect(normalizeWebhookUrl("https://receipts.example.com/")).toBe(
+      "https://receipts.example.com/api/telegram/webhook"
+    );
+    expect(normalizeWebhookUrl("https://receipts.example.com/api/telegram/webhook")).toBe(
+      "https://receipts.example.com/api/telegram/webhook"
+    );
+
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const fetchFn: typeof fetch = async (input, init) => {
+      calls.push({ url: String(input), body: JSON.parse(String(init?.body || "{}")) });
+      return new Response(JSON.stringify({ ok: true, description: "Webhook was set" }), { status: 200 });
+    };
+
+    const res = await registerTelegramWebhook({
+      botToken: "123:abc",
+      webhookUrl: "https://receipts.example.com",
+      secretToken: "sec-42",
+      fetchFn,
+    });
+    expect(res.ok).toBe(true);
+    expect(calls[0].url).toBe("https://api.telegram.org/bot123:abc/setWebhook");
+    expect(calls[0].body).toEqual({
+      url: "https://receipts.example.com/api/telegram/webhook",
+      allowed_updates: ["message"],
+      secret_token: "sec-42",
+    });
   });
 });

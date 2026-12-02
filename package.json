@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "eval": "tsx scripts/eval.ts",
+    "telegram:webhook": "tsx scripts/set-webhook.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
