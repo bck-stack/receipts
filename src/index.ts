@@ -11,6 +11,7 @@ import { sealEvidenceBundleOnSolana, verifyMemoOnChain } from "./solana/memo.js"
 import { loadSolanaKeypair } from "./solana/wallet.js";
 import { createSolanaX402Handler } from "./solana/x402.js";
 import { createGroupBotState, handleTelegramWebhook, type GroupBotState, type TelegramUpdate } from "./telegram/bot.js";
+import { renderReceiptSvgToPng } from "./web/cardPng.js";
 import { renderHomePage, renderOgSvg, renderSharePage } from "./web/ui.js";
 
 export interface Env {
@@ -340,6 +341,20 @@ export function createAppHandler(deps: AppDependencies = {}) {
       const bundle = await store.get(jsonBundleMatch[1]);
       if (!bundle) return Response.json({ error: "Receipt not found." }, { status: 404 });
       return Response.json(bundle);
+    }
+
+    const pngMatch = url.pathname.match(/^\/r\/([A-Za-z0-9_-]+)\/card\.png$/);
+    if (pngMatch) {
+      const bundle = await store.get(pngMatch[1]);
+      if (!bundle) return new Response("Not found", { status: 404 });
+      const pngBytes = await renderReceiptSvgToPng(renderOgSvg(bundle));
+      return new Response(Buffer.from(pngBytes), {
+        status: 200,
+        headers: {
+          "Content-Type": "image/png",
+          "Cache-Control": "public, max-age=3600",
+        },
+      });
     }
 
     const ogMatch = url.pathname.match(/^\/r\/([A-Za-z0-9_-]+)\/og\.svg$/);

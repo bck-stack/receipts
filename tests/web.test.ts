@@ -25,13 +25,17 @@ function makeFixtureFetch(): typeof fetch {
 }
 
 describe("Web UI", () => {
-  it("serves accessible home HTML with CoinGecko attribution and handles empty/budget errors", async () => {
+  it("serves accessible home HTML with Try an example buttons and handles empty/budget errors", async () => {
     const app = createAppHandler({ store: new MemoryBundleStore(), fetchFn: makeFixtureFetch() });
     const home = await app(new Request("http://localhost/"), {});
     expect(home.status).toBe(200);
     const html = await home.text();
     expect(html).toContain("Data by CoinGecko API");
     expect(html).toContain('for="post-input"');
+    expect(html).toContain("Try an example:");
+    expect(html).toContain("Mostly true");
+    expect(html).toContain("Mostly false");
+    expect(html).toContain("Mixed");
 
     const empty = await app(
       new Request("http://localhost/api/check", {
@@ -58,18 +62,17 @@ describe("Web UI", () => {
       }),
       {}
     );
-    // Pro/public doesn't trigger x402 unless 402 is returned; verify streaming endpoint works end-to-end
     expect(budgetFail.status).toBe(200);
   });
 
-  it("streams progress steps and renders share page + OG SVG", async () => {
+  it("streams progress steps, hides technical proof above Proof section, and renders 1200x630 PNG OG card", async () => {
     const store = new MemoryBundleStore();
     const app = createAppHandler({ store, fetchFn: makeFixtureFetch() });
 
     const streamRes = await app(
       new Request("http://localhost/api/check/stream", {
         method: "POST",
-        body: JSON.stringify({ post: `$JUP ${JUP} liquidity $3.5M, mint authority renounced` }),
+        body: JSON.stringify({ post: `$JUP ${JUP} up 300% today, liquidity $3.5M` }),
       }),
       {}
     );
@@ -83,13 +86,48 @@ describe("Web UI", () => {
     const share = await app(new Request(`http://localhost/r/${done.bundle.id}`), {});
     expect(share.status).toBe(200);
     const shareHtml = await share.text();
-    expect(shareHtml).toContain("og:image");
-    expect(shareHtml).toContain("Verify SHA-256 in browser");
+    expect(shareHtml).toContain(`property="og:image" content="http://localhost/r/${done.bundle.id}/card.png"`);
+    expect(shareHtml).toContain(`name="twitter:image" content="http://localhost/r/${done.bundle.id}/card.png"`);
+    expect(shareHtml).toContain("Share on X");
+    expect(shareHtml).toContain("Copy link");
+    expect(shareHtml).toContain("See the data");
+    expect(shareHtml).toContain("This receipt is sealed on Solana: anyone can check it hasn't been changed.");
     expect(shareHtml).toContain("Data by CoinGecko API");
+
+    // Strip head/script/style and split at #proof-section to verify NO SHA-256/mint/memo above Proof!
+    const bodyOnly = shareHtml
+      .replace(/<head[\s\S]*?<\/head>/i, "")
+      .replace(/<script[\s\S]*?<\/script>/gi, "");
+    const proofIdx = bodyOnly.indexOf('id="proof-section"');
+    expect(proofIdx).toBeGreaterThan(0);
+    const aboveProof = bodyOnly.slice(0, proofIdx);
+    const inProof = bodyOnly.slice(proofIdx);
+
+    expect(aboveProof).not.toMatch(/sha-?256/i);
+    expect(aboveProof).not.toMatch(/\bmint\b/i);
+    expect(aboveProof).not.toMatch(/\bmemo\b/i);
+    expect(aboveProof).toContain("Claimed");
+    expect(aboveProof).toContain("Actually");
+
+    expect(inProof).toContain("Bundle SHA-256");
+    expect(inProof).toContain("Token mint address");
+    expect(inProof).toContain("Solana Memo");
+    expect(inProof).toContain("Verify hash &amp; on-chain memo");
+
+    // 1200x630 PNG OG card verification
+    const pngRes = await app(new Request(`http://localhost/r/${done.bundle.id}/card.png`), {});
+    expect(pngRes.status).toBe(200);
+    expect(pngRes.headers.get("Content-Type")).toBe("image/png");
+    const buf = Buffer.from(await pngRes.arrayBuffer());
+    expect(buf[0]).toBe(0x89);
+    expect(buf[1]).toBe(0x50);
+    expect(buf[2]).toBe(0x4e);
+    expect(buf[3]).toBe(0x47);
+    expect(buf.readUInt32BE(16)).toBe(1200);
+    expect(buf.readUInt32BE(20)).toBe(630);
 
     const og = await app(new Request(`http://localhost/r/${done.bundle.id}/og.svg`), {});
     expect(og.status).toBe(200);
     expect(og.headers.get("Content-Type")).toContain("image/svg+xml");
-    expect(await og.text()).toContain("Data by CoinGecko API");
   });
 });

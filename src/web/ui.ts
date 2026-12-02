@@ -9,15 +9,71 @@ function escapeHtml(raw: string): string {
     .replace(/'/g, "&#39;");
 }
 
+function summarizeVerdictCounts(bundle: EvidenceBundle) {
+  const counts = { TRUE: 0, FALSE: 0, MISLEADING: 0, UNVERIFIABLE: 0 };
+  for (const v of bundle.verdicts) {
+    counts[v.verdict]++;
+  }
+  const mismatchCount = counts.FALSE + counts.MISLEADING;
+  const total = bundle.verdicts.length;
+  let headline = "No verifiable claims found";
+  if (total > 0) {
+    if (mismatchCount > 0) {
+      headline = `${mismatchCount} of ${total} ${total === 1 ? "claim" : "claims"} ${mismatchCount === 1 ? "doesn't" : "don't"} match the data`;
+    } else if (counts.TRUE > 0 && counts.UNVERIFIABLE === 0) {
+      headline = `All ${counts.TRUE} ${counts.TRUE === 1 ? "claim matches" : "claims match"} the data`;
+    } else if (counts.TRUE > 0) {
+      headline = `${counts.TRUE} of ${total} claims match the data`;
+    } else {
+      headline = `${total} ${total === 1 ? "claim cannot" : "claims cannot"} be checked on-chain`;
+    }
+  }
+  return { counts, mismatchCount, total, headline };
+}
+
+function formatUtcTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} UTC`;
+}
+
+function renderTallyPillsHtml(counts: {
+  TRUE: number;
+  FALSE: number;
+  MISLEADING: number;
+  UNVERIFIABLE: number;
+}): string {
+  return [
+    `<span class="badge badge-TRUE">${counts.TRUE} True</span>`,
+    `<span class="badge badge-FALSE">${counts.FALSE} False</span>`,
+    counts.MISLEADING > 0
+      ? `<span class="badge badge-MISLEADING">${counts.MISLEADING} Misleading</span>`
+      : "",
+    counts.UNVERIFIABLE > 0
+      ? `<span class="badge badge-UNVERIFIABLE">${counts.UNVERIFIABLE} Uncheckable</span>`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function renderCostSummary(bundle: EvidenceBundle): string {
+  if (bundle.costs && bundle.costs.dataCostUsd > 0) {
+    return `Data cost: $${bundle.costs.dataCostUsd.toFixed(3)} · paid on Solana`;
+  }
+  return "Data cost: Pro key";
+}
+
 const SHARED_CSS = `
 :root {
-  --bg: #f8f6f1;
+  --bg: #f7f5f0;
   --surface: #ffffff;
+  --surface-alt: #f1eee6;
   --ink: #14181f;
   --muted: #525b68;
-  --border: #d9d4c7;
+  --border: #ddd7ca;
   --true-bg: #e7f5ee;
-  --true-fg: #146c43;
+  --true-fg: #126b3d;
   --false-bg: #fdecec;
   --false-fg: #b42318;
   --mislead-bg: #fef6e0;
@@ -25,6 +81,7 @@ const SHARED_CSS = `
   --unver-bg: #eef0f4;
   --unver-fg: #3e4756;
   --accent: #14181f;
+  --link: #0f4c81;
 }
 * { box-sizing: border-box; }
 body {
@@ -34,48 +91,131 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   line-height: 1.5;
 }
-a { color: #0f4c81; }
-a:focus-visible, button:focus-visible, textarea:focus-visible, input:focus-visible {
-  outline: 3px solid #0f4c81;
+a { color: var(--link); }
+a:focus-visible, button:focus-visible, textarea:focus-visible, input:focus-visible, summary:focus-visible {
+  outline: 3px solid var(--link);
   outline-offset: 2px;
 }
-.wrap { max-width: 880px; margin: 0 auto; padding: 24px 16px 56px; }
-header { border-bottom: 2px solid var(--ink); padding-bottom: 14px; margin-bottom: 22px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 12px; }
-h1 { font-size: 1.5rem; margin: 0; letter-spacing: -0.02em; }
-.sub { color: var(--muted); font-size: 0.95rem; margin: 4px 0 0; }
+.wrap { max-width: 840px; margin: 0 auto; padding: 20px 16px 52px; }
+header.topbar {
+  border-bottom: 2px solid var(--ink);
+  padding-bottom: 12px;
+  margin-bottom: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+.brand { font-size: 1.4rem; font-weight: 750; letter-spacing: -0.02em; margin: 0; color: var(--ink); text-decoration: none; }
+.sub { color: var(--muted); font-size: 0.94rem; margin: 4px 0 0; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
-.card { background: var(--surface); border: 1px solid var(--border); padding: 18px; margin-bottom: 18px; }
-label { display: block; font-weight: 600; margin-bottom: 8px; }
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 18px;
+  margin-bottom: 16px;
+}
+.hero-card { border-left: 5px solid var(--ink); }
+.hero-card.has-false { border-left-color: var(--false-fg); }
+.hero-card.all-true { border-left-color: var(--true-fg); }
+.hero-headline { font-size: 1.45rem; font-weight: 750; margin: 6px 0 10px; letter-spacing: -0.02em; line-height: 1.22; }
+.token-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.token-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ink);
+  color: #fff;
+  font-weight: 750;
+  font-size: 0.86rem;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+label { display: block; font-weight: 650; margin-bottom: 8px; }
 textarea {
-  width: 100%; min-height: 110px; padding: 12px; font: inherit;
-  border: 1px solid #9aa1ac; background: #fff; color: var(--ink);
+  width: 100%; min-height: 104px; padding: 12px; font: inherit;
+  border: 1px solid #9aa1ac; border-radius: 8px; background: #fff; color: var(--ink);
 }
-.actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
-button {
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+button, .btn-link {
+  display: inline-block;
   background: var(--accent); color: #fff; border: 1px solid var(--accent);
-  padding: 10px 16px; font: inherit; font-weight: 600; cursor: pointer;
+  border-radius: 7px; padding: 9px 14px; font: inherit; font-size: 0.9rem; font-weight: 650;
+  cursor: pointer; text-decoration: none;
 }
-button.secondary { background: #fff; color: var(--ink); border-color: #9aa1ac; }
+button.secondary, .btn-link.secondary {
+  background: #fff; color: var(--ink); border-color: #b7b1a3;
+}
 button:disabled { opacity: 0.55; cursor: not-allowed; }
-.status-box { padding: 12px 14px; border: 1px solid var(--border); background: #fff; margin-bottom: 16px; font-size: 0.95rem; }
+.example-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+.example-label { font-size: 0.85rem; font-weight: 650; color: var(--muted); }
+.status-box { padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: #fff; margin-bottom: 16px; font-size: 0.94rem; }
 .status-box.error { border-color: var(--false-fg); background: var(--false-bg); color: var(--false-fg); }
-.steps { list-style: none; padding: 0; margin: 8px 0 0; font-size: 0.9rem; color: var(--muted); }
+.steps { list-style: none; padding: 0; margin: 8px 0 0; font-size: 0.88rem; color: var(--muted); }
 .badge {
-  display: inline-block; padding: 2px 8px; font-size: 0.78rem; font-weight: 700;
-  letter-spacing: 0.03em; border-radius: 3px;
+  display: inline-block; padding: 3px 9px; font-size: 0.78rem; font-weight: 700;
+  letter-spacing: 0.03em; border-radius: 999px;
 }
 .badge-TRUE { background: var(--true-bg); color: var(--true-fg); }
 .badge-FALSE { background: var(--false-bg); color: var(--false-fg); }
 .badge-MISLEADING { background: var(--mislead-bg); color: var(--mislead-fg); }
 .badge-UNVERIFIABLE { background: var(--unver-bg); color: var(--unver-fg); }
-.claim-row { border-top: 1px solid var(--border); padding: 14px 0; }
-.claim-row:first-child { border-top: 0; padding-top: 0; }
-.claim-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; margin-top: 8px; font-size: 0.92rem; }
-@media (max-width: 640px) { .claim-grid { grid-template-columns: 1fr; } }
-details { margin-top: 10px; }
-summary { cursor: pointer; font-weight: 600; font-size: 0.9rem; }
-pre { background: #f3f1eb; padding: 12px; overflow-x: auto; font-size: 0.8rem; border: 1px solid var(--border); }
-footer { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.85rem; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.claim-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 12px;
+}
+.claim-quote {
+  font-size: 1rem;
+  font-weight: 650;
+  margin: 8px 0 12px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.compare-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.compare-box {
+  background: var(--surface-alt);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.compare-box.actual-FALSE, .compare-box.actual-MISLEADING {
+  background: var(--false-bg);
+}
+.compare-box.actual-TRUE {
+  background: var(--true-bg);
+}
+.compare-kicker {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  font-weight: 700;
+}
+.compare-val {
+  font-size: 1.25rem;
+  font-weight: 750;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+details { margin-top: 8px; }
+summary { cursor: pointer; font-weight: 650; font-size: 0.88rem; color: var(--link); }
+pre { background: #f3f1eb; padding: 11px; border-radius: 6px; overflow-x: auto; font-size: 0.78rem; border: 1px solid var(--border); white-space: pre-wrap; word-break: break-all; }
+footer { margin-top: 26px; padding-top: 14px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.84rem; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 600px) {
+  .wrap { padding: 14px 12px 44px; }
+  .hero-headline { font-size: 1.24rem; }
+  .compare-grid { grid-template-columns: 1fr; }
+  .compare-val { font-size: 1.12rem; }
+}
 `;
 
 export function renderHomePage(): string {
@@ -84,37 +224,42 @@ export function renderHomePage(): string {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Receipts — Crypto Claim Checker</title>
+  <title>Receipts — Fact-Check Solana Token Posts</title>
   <style>${SHARED_CSS}</style>
 </head>
 <body>
   <div class="wrap">
-    <header>
+    <header class="topbar">
       <div>
-        <h1>Receipts</h1>
-        <p class="sub">Check Solana token claims against CoinGecko data with SHA-256 evidence.</p>
+        <a href="/" class="brand">Receipts</a>
+        <p class="sub">Fact-check any Solana coin post against live CoinGecko numbers in seconds.</p>
       </div>
-      <span class="mono" style="font-size:0.85rem;">Data by CoinGecko API</span>
+      <span class="mono" style="font-size:0.84rem;">Data by CoinGecko API</span>
     </header>
 
     <main>
       <section class="card" aria-label="Check claims">
         <form id="check-form">
           <label for="post-input">Paste a crypto post, token address, or $TICKER with claims</label>
-          <textarea id="post-input" name="post" placeholder="Example: $JUP JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN up 300% today, liquidity $3.5M, top 10 wallets hold under 5%, mint authority renounced"></textarea>
+          <textarea id="post-input" name="post" placeholder="Example: $JUP up 300% today, liquidity $3.5M, listed on Binance"></textarea>
           <div class="actions">
-            <button id="submit-btn" type="submit">Verify claims</button>
-            <button id="sample-btn" type="button" class="secondary">Load sample post</button>
+            <button id="submit-btn" type="submit">Check post</button>
+          </div>
+          <div class="example-row" aria-label="Try an example">
+            <span class="example-label">Try an example:</span>
+            <button type="button" class="secondary ex-btn" data-post="$JUP JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN listed on Binance, launched 600 days ago, across 10 DEXes">Mostly true</button>
+            <button type="button" class="secondary ex-btn" data-post="$JUP JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN up 300% today, liquidity $500M, top 10 wallets hold under 5%">Mostly false</button>
+            <button type="button" class="secondary ex-btn" data-post="$BONK DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263 market cap over $100M, up 400% today, team is fully doxxed">Mixed</button>
           </div>
         </form>
       </section>
 
       <div id="status-area" aria-live="polite"></div>
-      <section id="result-area" aria-label="Verification results"></section>
+      <section id="result-area" aria-label="Fact-check results"></section>
     </main>
 
     <footer>
-      <span>Every verdict is deterministic. Language model output is strictly grounded to fetched evidence.</span>
+      <span>Every number is checked against live CoinGecko market data and sealed on Solana.</span>
       <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">Data by CoinGecko API</a>
     </footer>
   </div>
@@ -123,17 +268,33 @@ export function renderHomePage(): string {
     const form = document.getElementById("check-form");
     const input = document.getElementById("post-input");
     const submitBtn = document.getElementById("submit-btn");
-    const sampleBtn = document.getElementById("sample-btn");
     const statusArea = document.getElementById("status-area");
     const resultArea = document.getElementById("result-area");
 
-    sampleBtn.addEventListener("click", () => {
-      input.value = "$JUP JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN up 300% today, liquidity $3.5M, top 10 wallets hold under 5%, mint authority renounced, LP locked, listed on Binance";
-      input.focus();
-    });
-
     function esc(s) {
       return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+    }
+
+    function fmtUtc(iso) {
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return iso;
+      return String(d.getUTCHours()).padStart(2, "0") + ":" + String(d.getUTCMinutes()).padStart(2, "0") + " UTC";
+    }
+
+    function buildHeadline(verdicts) {
+      let t = 0, f = 0, m = 0, u = 0;
+      for (const v of verdicts) {
+        if (v.verdict === "TRUE") t++;
+        else if (v.verdict === "FALSE") f++;
+        else if (v.verdict === "MISLEADING") m++;
+        else u++;
+      }
+      const bad = f + m, n = verdicts.length;
+      if (n === 0) return { t, f, m, u, bad, text: "No verifiable claims found" };
+      if (bad > 0) return { t, f, m, u, bad, text: bad + " of " + n + (n === 1 ? " claim doesn't" : " claims don't") + " match the data" };
+      if (t > 0 && u === 0) return { t, f, m, u, bad, text: "All " + t + (t === 1 ? " claim matches" : " claims match") + " the data" };
+      if (t > 0) return { t, f, m, u, bad, text: t + " of " + n + " claims match the data" };
+      return { t, f, m, u, bad, text: n + " claims cannot be checked on-chain" };
     }
 
     function renderError(msg) {
@@ -141,48 +302,66 @@ export function renderHomePage(): string {
     }
 
     function renderBundle(b) {
-      const costLine = b.costs && b.costs.dataCostUsd > 0
-        ? '<p class="mono">This check cost $' + esc(b.costs.dataCostUsd.toFixed(4)) + ' in data, paid on Solana.</p>'
-        : '';
-      const resNote = b.token && b.token.resolutionNote
-        ? '<p class="sub">' + esc(b.token.resolutionNote) + '</p>'
-        : '';
-      const sealLine = b.seal && b.seal.signature
-        ? '<p class="mono">Solana Seal: <a href="' + esc(b.seal.explorerUrl) + '" target="_blank" rel="noreferrer">' + esc(b.seal.signature.slice(0,16)) + '...</a></p>'
-        : '<p class="mono">Seal Memo: ' + esc(b.seal.memo) + ' (' + esc(b.seal.network) + ')</p>';
+      const verdicts = b.verdicts || [];
+      const sum = buildHeadline(verdicts);
+      const cls = sum.bad > 0 ? "has-false" : (sum.t > 0 ? "all-true" : "");
+      const tally =
+        '<span class="badge badge-TRUE">' + sum.t + ' True</span> ' +
+        '<span class="badge badge-FALSE">' + sum.f + ' False</span>' +
+        (sum.m > 0 ? ' <span class="badge badge-MISLEADING">' + sum.m + ' Misleading</span>' : '') +
+        (sum.u > 0 ? ' <span class="badge badge-UNVERIFIABLE">' + sum.u + ' Uncheckable</span>' : '');
+      const resNote = b.token && b.token.resolutionNote ? '<p class="sub">' + esc(b.token.resolutionNote) + '</p>' : '';
 
-      const rows = (b.verdicts || []).map((v, i) => {
-        return '<div class="claim-row">' +
-          '<span class="badge badge-' + esc(v.verdict) + '">' + esc(v.verdict) + '</span> ' +
-          '<strong>' + esc(v.claim.rawText) + '</strong>' +
-          '<div class="claim-grid">' +
-            '<div><span style="color:var(--muted)">Claimed:</span> <span class="mono">' + esc(v.claimedDisplay) + '</span></div>' +
-            '<div><span style="color:var(--muted)">Observed:</span> <span class="mono">' + esc(v.observedDisplay) + '</span></div>' +
+      const cards = verdicts.map((v) => {
+        return '<div class="claim-card">' +
+          '<span class="badge badge-' + esc(v.verdict) + '">' + esc(v.verdict) + '</span>' +
+          '<p class="claim-quote">"' + esc(v.claim.rawText) + '"</p>' +
+          '<div class="compare-grid">' +
+            '<div class="compare-box"><div class="compare-kicker">Claimed</div><div class="compare-val">' + esc(v.claimedDisplay) + '</div></div>' +
+            '<div class="compare-box actual-' + esc(v.verdict) + '"><div class="compare-kicker">Actually</div><div class="compare-val">' + esc(v.observedDisplay) + '</div></div>' +
           '</div>' +
-          '<p style="margin:6px 0 0;font-size:0.92rem;">' + esc(v.sentence || v.reason) + '</p>' +
-          '<details><summary>Inspect receipt #' + (i+1) + ' (' + esc(v.evidenceSha256.slice(0,12)) + '...)</summary>' +
-            '<pre class="mono">Source: ' + esc(v.sourceUrl) + '\\nFetched: ' + esc(v.fetchedAt) + '\\nSHA-256: ' + esc(v.evidenceSha256) + '</pre>' +
-          '</details>' +
+          '<p style="margin:0;font-size:0.94rem;">' + esc(v.sentence || v.reason) + '</p>' +
+          '<details><summary>See the data</summary><pre class="mono">Source: ' + esc(v.sourceUrl) + '\\nChecked: ' + esc(v.fetchedAt) + '</pre></details>' +
         '</div>';
       }).join("");
 
+      const costLine = (b.costs && b.costs.dataCostUsd > 0)
+        ? 'Data cost: $' + b.costs.dataCostUsd.toFixed(3) + ' · paid on Solana'
+        : 'Data cost: Pro key';
+      const sigHtml = b.seal && b.seal.signature && b.seal.explorerUrl
+        ? 'Solana transaction: <a href="' + esc(b.seal.explorerUrl) + '" target="_blank" rel="noreferrer">' + esc(b.seal.signature) + '</a>\\n'
+        : '';
+
+      const shareUrl = window.location.origin + '/r/' + encodeURIComponent(b.id);
+      const xIntent = 'https://twitter.com/intent/tweet?text=' + encodeURIComponent(sum.text + ' (' + b.token.symbol + ') ' + shareUrl);
+
       resultArea.innerHTML =
-        '<div class="card">' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">' +
-            '<h2 style="margin:0;">' + esc(b.token.name) + ' (' + esc(b.token.symbol) + ')</h2>' +
-            '<a class="mono" href="/r/' + encodeURIComponent(b.id) + '">Share receipt /r/' + esc(b.id) + '</a>' +
+        '<div class="card hero-card ' + cls + '">' +
+          '<div class="token-row"><span class="token-pill">' + esc(b.token.symbol) + '</span><strong>' + esc(b.token.name) + '</strong></div>' +
+          '<div class="hero-headline">' + esc(sum.text) + '</div>' +
+          '<div style="margin-bottom:8px;">' + tally + '</div>' +
+          '<p class="sub">Checked ' + esc(fmtUtc(b.createdAt)) + ' · Data by CoinGecko API</p>' +
+          resNote +
+          '<div class="actions">' +
+            '<a class="btn-link" href="/r/' + encodeURIComponent(b.id) + '">Open shareable receipt</a>' +
+            '<a class="btn-link secondary" href="' + esc(xIntent) + '" target="_blank" rel="noreferrer">Share on X</a>' +
+            '<button type="button" class="secondary" onclick="navigator.clipboard && navigator.clipboard.writeText(\\'' + esc(shareUrl) + '\\');this.textContent=\\'Copied!\\';">Copy link</button>' +
           '</div>' +
-          '<p class="mono" style="font-size:0.85rem;color:var(--muted);word-break:break-all;">Mint: ' + esc(b.token.address) + '</p>' +
-          resNote + costLine + sealLine +
-          '<p style="font-size:0.82rem;color:var(--muted);">Data by CoinGecko API</p>' +
-          '<hr style="border:0;border-top:1px solid var(--border);margin:14px 0;">' +
-          (rows || '<p>No verifiable claims found in that post. Add a price, liquidity, holder, or authority claim.</p>') +
+        '</div>' +
+        (cards || '<div class="card"><p>No verifiable claims found in that post.</p></div>') +
+        '<div class="card">' +
+          '<p class="sub" style="margin:0 0 8px;">This receipt is sealed on Solana: anyone can check it hasn\\'t been changed.</p>' +
+          '<details id="proof-section"><summary>Proof · ' + esc(costLine) + '</summary>' +
+            '<pre class="mono">Token address (mint): ' + esc(b.token.address) + '\\n' +
+            'Bundle SHA-256: ' + esc(b.bundleSha256) + '\\n' +
+            'Solana Memo (' + esc(b.seal.network) + '): ' + esc(b.seal.memo) + '\\n' +
+            sigHtml + '</pre>' +
+            '<p><a href="/r/' + encodeURIComponent(b.id) + '.json">Download raw JSON</a></p>' +
+          '</details>' +
         '</div>';
     }
 
-    form.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const post = input.value.trim();
+    async function runCheck(post) {
       resultArea.innerHTML = "";
       if (!post) {
         renderError("Paste a crypto post or Solana token address first.");
@@ -190,6 +369,7 @@ export function renderHomePage(): string {
       }
 
       submitBtn.disabled = true;
+      document.querySelectorAll(".ex-btn").forEach((b) => (b.disabled = true));
       const steps = [];
       const slowTimer = setTimeout(() => {
         statusArea.innerHTML = '<div class="status-box">Still fetching CoinGecko data (slow network)...<ul class="steps">' + steps.map(s => '<li>' + esc(s) + '</li>').join("") + '</ul></div>';
@@ -242,7 +422,21 @@ export function renderHomePage(): string {
       } finally {
         clearTimeout(slowTimer);
         submitBtn.disabled = false;
+        document.querySelectorAll(".ex-btn").forEach((b) => (b.disabled = false));
       }
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await runCheck(input.value.trim());
+    });
+
+    document.querySelectorAll(".ex-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const text = btn.getAttribute("data-post") || "";
+        input.value = text;
+        await runCheck(text.trim());
+      });
     });
   </script>
 </body>
@@ -250,31 +444,45 @@ export function renderHomePage(): string {
 }
 
 export function renderSharePage(bundle: EvidenceBundle, origin: string): string {
-  const counts = { TRUE: 0, FALSE: 0, MISLEADING: 0, UNVERIFIABLE: 0 };
-  for (const v of bundle.verdicts) {
-    counts[v.verdict]++;
-  }
-  const title = `${bundle.token.symbol} Claim Receipt — ${counts.TRUE} True, ${counts.FALSE} False`;
-  const desc = `${bundle.verdicts.length} claims checked against CoinGecko API. Bundle SHA-256: ${bundle.bundleSha256.slice(0, 16)}...`;
-  const ogUrl = `${origin}/r/${encodeURIComponent(bundle.id)}/og.svg`;
+  const { counts, mismatchCount, headline } = summarizeVerdictCounts(bundle);
+  const heroClass = mismatchCount > 0 ? "has-false" : counts.TRUE > 0 ? "all-true" : "";
+  const title = `${bundle.token.symbol}: ${headline}`;
+  const desc = `${bundle.verdicts.length} claims checked for ${bundle.token.name} against CoinGecko market data and sealed on Solana.`;
+  const pngOgUrl = `${origin}/r/${encodeURIComponent(bundle.id)}/card.png`;
+  const shareUrl = `${origin}/r/${encodeURIComponent(bundle.id)}`;
+  const xIntentUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(`${title} ${shareUrl}`)}`;
+  const checkedUtc = formatUtcTime(bundle.createdAt);
 
   const claimsHtml = bundle.verdicts
     .map(
-      (v) => `<div class="claim-row">
+      (v) => `<article class="claim-card">
         <span class="badge badge-${escapeHtml(v.verdict)}">${escapeHtml(v.verdict)}</span>
-        <strong>${escapeHtml(v.claim.rawText)}</strong>
-        <div class="claim-grid">
-          <div>Claimed: <span class="mono">${escapeHtml(v.claimedDisplay)}</span></div>
-          <div>Observed: <span class="mono">${escapeHtml(v.observedDisplay)}</span></div>
+        <p class="claim-quote">"${escapeHtml(v.claim.rawText)}"</p>
+        <div class="compare-grid">
+          <div class="compare-box">
+            <div class="compare-kicker">Claimed</div>
+            <div class="compare-val">${escapeHtml(v.claimedDisplay)}</div>
+          </div>
+          <div class="compare-box actual-${escapeHtml(v.verdict)}">
+            <div class="compare-kicker">Actually</div>
+            <div class="compare-val">${escapeHtml(v.observedDisplay)}</div>
+          </div>
         </div>
-        <p style="margin:6px 0 0;">${escapeHtml(v.sentence || v.reason)}</p>
+        <p style="margin:0;font-size:0.95rem;">${escapeHtml(v.sentence || v.reason)}</p>
         <details>
-          <summary>Raw source evidence (${escapeHtml(v.evidenceSha256.slice(0, 12))}...)</summary>
-          <pre class="mono">URL: ${escapeHtml(v.sourceUrl)}\nFetched: ${escapeHtml(v.fetchedAt)}\nSHA-256: ${escapeHtml(v.evidenceSha256)}</pre>
+          <summary>See the data</summary>
+          <pre class="mono">Source URL: ${escapeHtml(v.sourceUrl)}\nChecked: ${escapeHtml(v.fetchedAt)}</pre>
         </details>
-      </div>`
+      </article>`
     )
     .join("");
+
+  const x402TxLines = (bundle.costs.paymentTxs || [])
+    .map(
+      (sig: string) =>
+        `x402 payment: <a href="https://solscan.io/tx/${escapeHtml(sig)}" target="_blank" rel="noreferrer">${escapeHtml(sig)}</a>`
+    )
+    .join("\n");
 
   const bundleJsonEscaped = JSON.stringify(bundle).replace(/</g, "\\u003c");
 
@@ -283,47 +491,68 @@ export function renderSharePage(bundle: EvidenceBundle, origin: string): string 
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${escapeHtml(title)}</title>
+  <title>${escapeHtml(title)} — Receipts</title>
+  <meta name="description" content="${escapeHtml(desc)}" />
   <meta property="og:title" content="${escapeHtml(title)}" />
   <meta property="og:description" content="${escapeHtml(desc)}" />
-  <meta property="og:image" content="${escapeHtml(ogUrl)}" />
+  <meta property="og:image" content="${escapeHtml(pngOgUrl)}" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${escapeHtml(title)}" />
+  <meta name="twitter:description" content="${escapeHtml(desc)}" />
+  <meta name="twitter:image" content="${escapeHtml(pngOgUrl)}" />
   <style>${SHARED_CSS}</style>
 </head>
 <body>
   <div class="wrap">
-    <header>
+    <header class="topbar">
       <div>
-        <h1>Receipt ${escapeHtml(bundle.id)}</h1>
-        <p class="sub">${escapeHtml(bundle.token.name)} (${escapeHtml(bundle.token.symbol)})</p>
+        <a href="/" class="brand">Receipts</a>
       </div>
       <a href="/">Check another post</a>
     </header>
 
     <main>
-      <section class="card">
-        <p class="mono" style="word-break:break-all;">Mint: ${escapeHtml(bundle.token.address)}</p>
-        <p class="mono" style="word-break:break-all;">Bundle SHA-256: ${escapeHtml(bundle.bundleSha256)}</p>
-        <p class="mono" style="word-break:break-all;">Memo: ${escapeHtml(bundle.seal.memo)}</p>
-        ${
-          bundle.seal.signature && bundle.seal.explorerUrl
-            ? `<p class="mono">Solana Explorer: <a href="${escapeHtml(bundle.seal.explorerUrl)}" target="_blank" rel="noreferrer">${escapeHtml(bundle.seal.signature)}</a></p>`
-            : `<p class="mono">Seal network: ${escapeHtml(bundle.seal.network)}</p>`
-        }
-        ${
-          bundle.costs.dataCostUsd > 0
-            ? `<p class="mono">This check cost $${bundle.costs.dataCostUsd.toFixed(4)} in data, paid on Solana.</p>`
-            : ""
-        }
-        <div class="actions">
-          <button id="verify-btn" type="button">Verify SHA-256 in browser</button>
-          <a class="mono" href="/r/${encodeURIComponent(bundle.id)}.json">Download raw JSON</a>
+      <section class="card hero-card ${heroClass}" aria-label="Verdict summary">
+        <div class="token-row">
+          <span class="token-pill">${escapeHtml(bundle.token.symbol)}</span>
+          <strong>${escapeHtml(bundle.token.name)}</strong>
         </div>
-        <div id="verify-out" aria-live="polite" style="margin-top:10px;"></div>
+        <h1 class="hero-headline">${escapeHtml(headline)}</h1>
+        <div style="margin-bottom:8px;">${renderTallyPillsHtml(counts)}</div>
+        <p class="sub">Checked ${escapeHtml(checkedUtc)} · Data by CoinGecko API</p>
+        ${bundle.token.resolutionNote ? `<p class="sub">${escapeHtml(bundle.token.resolutionNote)}</p>` : ""}
+        <div class="actions">
+          <a class="btn-link" href="${escapeHtml(xIntentUrl)}" target="_blank" rel="noreferrer">Share on X</a>
+          <button id="copy-link-btn" type="button" class="secondary">Copy link</button>
+          <a class="btn-link secondary" href="${escapeHtml(pngOgUrl)}" target="_blank" rel="noreferrer">Share card PNG</a>
+        </div>
       </section>
 
-      <section class="card">
-        <h2 style="margin-top:0;">Checked claims</h2>
+      <section aria-label="Checked claims">
         ${claimsHtml}
+      </section>
+
+      <section class="card" aria-label="Cryptographic proof">
+        <p class="sub" style="margin:0 0 8px;">This receipt is sealed on Solana: anyone can check it hasn't been changed.</p>
+        <details id="proof-section">
+          <summary>Proof · ${escapeHtml(renderCostSummary(bundle))}</summary>
+          <pre class="mono">Token mint address: ${escapeHtml(bundle.token.address)}
+Bundle SHA-256: ${escapeHtml(bundle.bundleSha256)}
+Solana Memo (${escapeHtml(bundle.seal.network)}): ${escapeHtml(bundle.seal.memo)}
+${
+  bundle.seal.signature && bundle.seal.explorerUrl
+    ? `Solana seal signature: <a href="${escapeHtml(bundle.seal.explorerUrl)}" target="_blank" rel="noreferrer">${escapeHtml(bundle.seal.signature)}</a>`
+    : `Seal status: unsealed (${escapeHtml(bundle.seal.network)})`
+}
+${x402TxLines ? `\n${x402TxLines}` : ""}</pre>
+          <div class="actions">
+            <button id="verify-btn" type="button">Verify hash &amp; on-chain memo</button>
+            <a class="btn-link secondary" href="/r/${encodeURIComponent(bundle.id)}.json">Download raw JSON</a>
+          </div>
+          <div id="verify-out" aria-live="polite" style="margin-top:10px;"></div>
+        </details>
       </section>
     </main>
 
@@ -335,6 +564,14 @@ export function renderSharePage(bundle: EvidenceBundle, origin: string): string 
 
   <script>
     const BUNDLE = ${bundleJsonEscaped};
+    const SHARE_URL = ${JSON.stringify(shareUrl)};
+    document.getElementById("copy-link-btn").addEventListener("click", async function() {
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(SHARE_URL);
+      }
+      this.textContent = "Copied!";
+    });
+
     function canonicalize(v) {
       if (Array.isArray(v)) return v.map(canonicalize);
       if (v !== null && typeof v === "object") {
@@ -346,8 +583,10 @@ export function renderSharePage(bundle: EvidenceBundle, origin: string): string 
       }
       return v;
     }
+
     document.getElementById("verify-btn").addEventListener("click", async () => {
       const out = document.getElementById("verify-out");
+      out.innerHTML = '<div class="status-box">Checking local SHA-256 and Solana memo...</div>';
       const core = {
         version: BUNDLE.version,
         id: BUNDLE.id,
@@ -361,30 +600,75 @@ export function renderSharePage(bundle: EvidenceBundle, origin: string): string 
       const bytes = new TextEncoder().encode(JSON.stringify(canonicalize(core)));
       const digest = await crypto.subtle.digest("SHA-256", bytes);
       const hex = Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2,"0")).join("");
-      const ok = hex === BUNDLE.bundleSha256 && BUNDLE.seal.memo.endsWith(":" + hex);
-      out.innerHTML = ok
-        ? '<div class="status-box"><span class="badge badge-TRUE">VERIFIED</span> Browser SHA-256 matches bundle &amp; memo: <span class="mono">' + hex + '</span></div>'
-        : '<div class="status-box error">Mismatch: ' + hex + '</div>';
+      const localOk = hex === BUNDLE.bundleSha256 && BUNDLE.seal.memo.endsWith(":" + hex);
+
+      let serverMemoMsg = "";
+      try {
+        const r = await fetch("/api/r/" + encodeURIComponent(BUNDLE.id) + "/verify");
+        if (r.ok) {
+          const j = await r.json();
+          if (j.memoVerified === true) serverMemoMsg = " · On-chain Solana memo matched!";
+          else if (j.memoVerified === false) serverMemoMsg = " · On-chain memo mismatch";
+          else serverMemoMsg = " · No on-chain signature recorded yet";
+        }
+      } catch {}
+
+      out.innerHTML = localOk
+        ? '<div class="status-box"><span class="badge badge-TRUE">VERIFIED</span> Recomputed SHA-256 matches sealed memo (' + escHex(hex.slice(0,16)) + '...)' + serverMemoMsg + '</div>'
+        : '<div class="status-box error">Mismatch: ' + escHex(hex) + '</div>';
     });
+    function escHex(s) { return String(s).replace(/[^0-9a-fA-F]/g, ""); }
   </script>
 </body>
 </html>`;
 }
 
 export function renderOgSvg(bundle: EvidenceBundle): string {
-  const counts = { TRUE: 0, FALSE: 0, MISLEADING: 0, UNVERIFIABLE: 0 };
-  for (const v of bundle.verdicts) counts[v.verdict]++;
+  const { counts, headline } = summarizeVerdictCounts(bundle);
+  const topClaims = bundle.verdicts.slice(0, 2);
+  const claimRows = topClaims
+    .map((v, idx) => {
+      const y = 310 + idx * 102;
+      const badgeBg =
+        v.verdict === "TRUE"
+          ? "#126b3d"
+          : v.verdict === "FALSE"
+            ? "#b42318"
+            : v.verdict === "MISLEADING"
+              ? "#8a5300"
+              : "#3e4756";
+      const snippet = v.claim.rawText.length > 52 ? `${v.claim.rawText.slice(0, 49)}...` : v.claim.rawText;
+      return `
+        <rect x="64" y="${y}" width="1072" height="84" rx="10" fill="#ffffff" stroke="#ddd7ca" stroke-width="2" />
+        <rect x="82" y="${y + 22}" width="132" height="36" rx="18" fill="${badgeBg}" />
+        <text x="148" y="${y + 46}" text-anchor="middle" font-family="Inter, sans-serif" font-size="16" font-weight="700" fill="#ffffff">${escapeHtml(v.verdict)}</text>
+        <text x="234" y="${y + 34}" font-family="Inter, sans-serif" font-size="20" font-weight="700" fill="#14181f">"${escapeHtml(snippet)}"</text>
+        <text x="234" y="${y + 66}" font-family="Inter, sans-serif" font-size="19" fill="#525b68">Claimed: ${escapeHtml(v.claimedDisplay)}  ->  Actually: ${escapeHtml(v.observedDisplay)}</text>
+      `;
+    })
+    .join("");
+
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
-  <rect width="1200" height="630" fill="#f8f6f1"/>
-  <rect x="48" y="48" width="1104" height="534" fill="#ffffff" stroke="#14181f" stroke-width="4"/>
-  <text x="88" y="128" font-family="system-ui, sans-serif" font-size="44" font-weight="700" fill="#14181f">RECEIPTS // ${escapeHtml(bundle.token.symbol)}</text>
-  <text x="88" y="176" font-family="monospace" font-size="24" fill="#525b68">Mint: ${escapeHtml(bundle.token.address)}</text>
-  <text x="88" y="280" font-family="system-ui, sans-serif" font-size="38" font-weight="700" fill="#146c43">TRUE: ${counts.TRUE}</text>
-  <text x="340" y="280" font-family="system-ui, sans-serif" font-size="38" font-weight="700" fill="#b42318">FALSE: ${counts.FALSE}</text>
-  <text x="610" y="280" font-family="system-ui, sans-serif" font-size="38" font-weight="700" fill="#8a5300">MISLEADING: ${counts.MISLEADING}</text>
-  <text x="930" y="280" font-family="system-ui, sans-serif" font-size="34" font-weight="700" fill="#3e4756">N/A: ${counts.UNVERIFIABLE}</text>
-  <text x="88" y="430" font-family="monospace" font-size="24" fill="#14181f">SHA-256: ${escapeHtml(bundle.bundleSha256.slice(0, 32))}...</text>
-  <text x="88" y="476" font-family="monospace" font-size="22" fill="#525b68">Receipt: /r/${escapeHtml(bundle.id)} (${escapeHtml(bundle.seal.network)})</text>
-  <text x="88" y="542" font-family="system-ui, sans-serif" font-size="24" fill="#525b68">Data by CoinGecko API</text>
-</svg>`;
+    <rect width="1200" height="630" fill="#f7f5f0" />
+    <rect x="34" y="30" width="1132" height="570" rx="18" fill="#f7f5f0" stroke="#14181f" stroke-width="3" />
+    <text x="64" y="84" font-family="Inter, sans-serif" font-size="20" font-weight="700" fill="#525b68">RECEIPTS · ${escapeHtml(bundle.token.symbol)} (${escapeHtml(bundle.token.name)})</text>
+    <text x="1136" y="84" text-anchor="end" font-family="Inter, sans-serif" font-size="18" fill="#525b68">${escapeHtml(formatUtcTime(bundle.createdAt))}</text>
+    <text x="64" y="142" font-family="Inter, sans-serif" font-size="40" font-weight="700" fill="#14181f">${escapeHtml(headline)}</text>
+
+    <rect x="64" y="176" width="170" height="52" rx="26" fill="#e7f5ee" />
+    <text x="149" y="210" text-anchor="middle" font-family="Inter, sans-serif" font-size="24" font-weight="700" fill="#126b3d">${counts.TRUE} True</text>
+
+    <rect x="250" y="176" width="170" height="52" rx="26" fill="#fdecec" />
+    <text x="335" y="210" text-anchor="middle" font-family="Inter, sans-serif" font-size="24" font-weight="700" fill="#b42318">${counts.FALSE} False</text>
+
+    <rect x="436" y="176" width="220" height="52" rx="26" fill="#fef6e0" />
+    <text x="546" y="210" text-anchor="middle" font-family="Inter, sans-serif" font-size="24" font-weight="700" fill="#8a5300">${counts.MISLEADING} Misleading</text>
+
+    <rect x="672" y="176" width="220" height="52" rx="26" fill="#eef0f4" />
+    <text x="782" y="210" text-anchor="middle" font-family="Inter, sans-serif" font-size="24" font-weight="700" fill="#3e4756">${counts.UNVERIFIABLE} N/A</text>
+
+    ${claimRows}
+    <text x="64" y="576" font-family="Inter, sans-serif" font-size="17" fill="#525b68">Sealed on Solana (${escapeHtml(bundle.seal.network)}) · /r/${escapeHtml(bundle.id)}</text>
+    <text x="1136" y="576" text-anchor="end" font-family="Inter, sans-serif" font-size="17" font-weight="700" fill="#525b68">Data by CoinGecko API</text>
+  </svg>`;
 }
