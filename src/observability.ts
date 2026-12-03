@@ -23,8 +23,26 @@ export function sentryOptions(env: SentryEnv, release: string) {
     tracesSampleRate: 0,
     attachStacktrace: false,
     integrations: [Sentry.captureConsoleIntegration({ levels: ["warn", "error"] })],
-    beforeSend: stripPersonalData,
+    beforeSend: <T extends SentryEventLike>(event: T): T | null =>
+      isRuntimeNotice(event) ? null : stripPersonalData(event),
   };
+}
+
+type SentryEventLike = {
+  message?: string;
+  logentry?: { message?: string };
+  user?: unknown;
+  request?: { headers?: unknown; cookies?: unknown; query_string?: unknown; data?: unknown };
+};
+
+/**
+ * Node.js prints "(node:8) ExperimentalWarning: ..." through console.error when the hosting
+ * platform loads the function. Only that exact notice is dropped; deprecation warnings, thrown
+ * errors and every other console.warn/error line are still sent.
+ */
+export function isRuntimeNotice(event: SentryEventLike): boolean {
+  const text = String(event.message || event.logentry?.message || "");
+  return /^\(node:\d+\) ExperimentalWarning: /.test(text);
 }
 
 /** Drop visitor IPs, headers and cookies before an event leaves the Worker. */

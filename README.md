@@ -5,14 +5,14 @@
 **For the judges**
 
 - Receipts fact-checks Solana token claims from any X or Telegram post against live CoinGecko data, returning `Claimed` vs `Actually` cards (`TRUE`, `FALSE`, `MISLEADING`, `Can't check`) in plain English.
-- Every API payload is canonically hashed (`SHA-256`), renderable as a `1200x630` PNG share card (`/r/<id>/card.png`), paid via CoinGecko's official x402 Solana v2 protocol (`@x402/svm`), and sealed with a Solana Memo instruction on devnet.
+- Every API payload is canonically hashed (`SHA-256`), rendered as a `1200x630` PNG share card (`/r/<id>/card.png`) and sealed with a Solana Memo instruction (devnet on the live site). In `x402` mode the agent pays CoinGecko per request in USDC on Solana through the official x402 v2 protocol (`@x402/svm`); the live site uses an Analyst API key until the agent wallet is funded.
 - Live OpenRouter structured extraction (`OPENROUTER_MODEL`, Gemini 2.5 Flash-Lite) scored `44/45` exact posts (`9/10` on held-out, `1.000` claim precision, injection-safe) on our benchmark; all 17 claim types and `$BONK`/`$WIF` ticker disambiguation are live-verified against CoinGecko Pro.
-- **Live link:** pending Worker deploy (run locally in 2 minutes below).
+- **Live link:** [receipts-check.vercel.app](https://receipts-check.vercel.app) · Telegram bot: [@Receipts_2027_bot](https://t.me/Receipts_2027_bot) (send it a post, or add it to a group and reply with `/check`).
 - **Demo video:** pending final recording ([3-minute script](docs/DEMO.md)).
 
 ## Try it in 2 minutes
 
-- **Without running code (once live):** Open the live link above, click **Mostly true**, **Mostly false**, or **Mixed** under **Try an example**, inspect **See the data**, and open **Proof** at the bottom to verify the SHA-256 hash in your browser.
+- **Without running code:** Open the live link above, click **Mostly true**, **Mostly false**, or **Mixed** under **Try an example**, inspect **See the data**, and open **Proof** at the bottom to verify the SHA-256 hash in your browser.
 - **Run offline with recorded fixtures (no API keys required):**
   ```bash
   git clone https://github.com/bck-stack/receipts.git
@@ -22,8 +22,8 @@
   ```
   Expected output summary:
   ```text
-   Test Files  15 passed (15)
-        Tests  144 passed (144)
+   Test Files  20 passed (20)
+        Tests  159 passed (159)
   ```
 - **Run live with CoinGecko & OpenRouter keys:**
   ```bash
@@ -61,8 +61,8 @@ Claims not exposed by CoinGecko (such as `lp_locked_or_burned` or `"team is full
 
 - **LP lock/burn & subjective claims stay `UNVERIFIABLE`:** CoinGecko Solana APIs do not expose LP lock/burn status or off-chain claims like `"team doxxed"`, so Receipts explicitly refuses to guess.
 - **Pump.fun null authorities:** Newly launched Pump.fun tokens frequently report `mint_authority: null` / `freeze_authority: null`; Receipts marks those `UNVERIFIABLE` rather than assuming renounced.
-- **Mainnet signing & public deploy pending:** Devnet Memo sealing is live-verified (`SOLANA_WALLET_SECRET` funded with devnet SOL); mainnet x402 payment (`scripts/x402-smoke.ts`) and mainnet Memo seal (`scripts/seal-mainnet-smoke.ts`) verify transaction structure via `simulateTransaction` and await mainnet wallet funding + Cloudflare deployment.
-- **Telegram webhook registration pending public URL:** Group bot runtime is covered by tests; live `npm run telegram:webhook` awaits the public Worker URL.
+- **Seals are on devnet for now:** the live site seals every receipt (web and Telegram) on Solana devnet, and `npm run verify` reads the seal back from a public RPC. Mainnet x402 payment (`scripts/x402-smoke.ts`) and a mainnet Memo seal (`scripts/seal-mainnet-smoke.ts`) pass `simulateTransaction` and are waiting for the agent wallet to be funded.
+- **Six checks per connection per minute:** each check spends a model call and several CoinGecko requests, so the website answers `429` with a plain message after six in a minute.
 
 ## Project layout
 
@@ -72,7 +72,8 @@ Claims not exposed by CoinGecko (such as `lp_locked_or_burned` or `"team is full
 - `src/bundle/` — canonical JSON serializer, SHA-256 bundler, KV/memory store
 - `src/solana/` — keypair loader, x402 USDC budget tracker and payer, JSON-RPC Memo seal & `simulateTransaction`
 - `src/web/` — consumer-first web UI, shareable `/r/<id>` receipt pages, `/recent` anonymized log, `/report` weekly summary, `/verify` standalone SHA-256 verifier, and `@resvg/resvg-wasm` `1200x630` PNG card renderer
-- `src/telegram/` — group monitoring webhook with `/check` card image replies, admin commands (`/on`, `/off`, `/budget`), and `scripts/set-webhook.ts`
+- `src/telegram/` — Telegram bot: `/start` and `/help`, one-to-one checks, group monitoring with `/check` card replies, admin-only `/on`, `/off`, `/budget` (`TELEGRAM_ADMIN_IDS`), and `scripts/set-webhook.ts`
+- `vercel/` — runs the same Worker handler on Vercel (production): Node request bridge, receipt store and rate limiter on a Turso table, esbuild bundle
 - `docs/` — architecture (`ARCHITECTURE.md`), claim matrix (`CLAIMS.md`), open spec (`RECEIPT-SPEC.md`), extraction eval (`EVAL.md`), fixture evidence (`EVIDENCE.md`), and demo guide (`DEMO.md`)
 
 ## Screenshots

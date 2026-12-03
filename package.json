@@ -13,8 +13,10 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@libsql/client": "^0.18.0",
     "@resvg/resvg-wasm": "^2.6.2",
     "@sentry/cloudflare": "^11.23.0",
+    "@sentry/node": "^11.23.0",
     "@solana/kit": "^8.6.0",
     "@solana/web3.js": "^1.98.0",
     "@x402/core": "^2.33.0",
@@ -26,6 +28,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261129.1",
     "@types/node": "^22.13.0",
+    "esbuild": "^0.28.2",
     "tsx": "^4.23.15",
     "typescript": "^5.7.3",
     "vitest": "^5.1.2",

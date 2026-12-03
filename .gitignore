@@ -17,3 +17,7 @@ __pycache__/
 *.sqlite
 *.db
 runs/*/raw/
+.vercel
+
+.vercel
+.env*

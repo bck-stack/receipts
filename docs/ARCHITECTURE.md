@@ -15,6 +15,15 @@ flowchart LR
   Bun --> Share["Share Page /r/<id> + OG SVG"]
 ```
 
+## Production hosting
+
+The code is a Cloudflare Worker and runs unchanged under `wrangler dev` for anyone reproducing it. The public site at [receipts-check.vercel.app](https://receipts-check.vercel.app) runs the same handler on Vercel:
+
+- [`vercel/entry.ts`](../vercel/entry.ts) turns Vercel's Node.js request into the Worker's `fetch(Request)` call and streams the response back (the check page uses a streamed response).
+- [`vercel/kv.ts`](../vercel/kv.ts) stores receipts in a Turso (libSQL) table with the two Workers KV calls the store uses (`get`, `put`), and implements the check limiter (six checks per connection per minute) on a second table. The connection address comes from Vercel's `x-real-ip`; a client-sent `cf-connecting-ip` is discarded.
+- [`vercel/build.mjs`](../vercel/build.mjs) bundles everything with esbuild; [`vercel/migrate.mjs`](../vercel/migrate.mjs) creates the two tables.
+- The Telegram webhook points at `/api/telegram/webhook` and is protected by `TELEGRAM_WEBHOOK_SECRET`.
+
 ## Design guarantees
 
 - **No LLM verdicts**: `src/checker/verdict.ts` evaluates every claim mathematically against CoinGecko payloads using `src/checker/tolerances.ts`.
