@@ -11,7 +11,12 @@ export interface X402PayerOptions {
   keypair: Keypair;
   budget: X402BudgetTracker;
   checkSpentUsdRef?: { value: number };
+  /** How long to wait for the paid response, which includes on-chain settlement. */
+  paidRequestTimeoutMs?: number;
 }
+
+/** CoinGecko settles the payment before answering; a slow facilitator must not hang a check. */
+export const DEFAULT_PAID_REQUEST_TIMEOUT_MS = 30_000;
 
 function selectSolanaRequirements(
   _version: number,
@@ -95,6 +100,7 @@ export function createSolanaX402Handler(options: X402PayerOptions): X402PaymentH
           Accept: "application/json",
           ...paymentHeaders,
         },
+        signal: AbortSignal.timeout(options.paidRequestTimeoutMs ?? DEFAULT_PAID_REQUEST_TIMEOUT_MS),
       });
 
       let paymentTx = "x402-settled";

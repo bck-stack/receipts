@@ -12,6 +12,7 @@ import type {
   TopHoldersResponse,
 } from "./types.js";
 import { captureError } from "../observability.js";
+import { BudgetExceededError } from "../solana/budget.js";
 
 export interface X402PaymentHandler {
   payAndRetry(params: {
@@ -41,6 +42,14 @@ export class CoinGeckoApiError extends Error {
     this.name = "CoinGeckoApiError";
     this.status = status;
     this.url = url;
+  }
+}
+
+/** A paid x402 request that failed after the payment was signed. Never retried. */
+export class X402PaymentError extends CoinGeckoApiError {
+  constructor(message: string, url: string) {
+    super(message, 402, url);
+    this.name = "X402PaymentError";
   }
 }
 
@@ -139,21 +148,29 @@ export class CoinGeckoClient {
         });
 
         if (res.status === 402 && effectiveMode === "x402" && this.x402Handler) {
-          const paid = await this.x402Handler.payAndRetry({
-            url,
-            challengeResponse: res,
-            fetchFn: this.fetchFn,
-          });
-          if (!paid.response.ok) {
-            throw new CoinGeckoApiError(
-              `x402 payment retry failed with HTTP ${paid.response.status}`,
-              paid.response.status,
-              url
-            );
+          // Once a payment has been signed it may already be settled, so nothing after this
+          // point is retried: a retry would pay again for the same data.
+          let paid: Awaited<ReturnType<X402PaymentHandler["payAndRetry"]>>;
+          let raw: string;
+          let value: T;
+          try {
+            paid = await this.x402Handler.payAndRetry({
+              url,
+              challengeResponse: res,
+              fetchFn: this.fetchFn,
+            });
+            if (!paid.response.ok) {
+              throw new Error(`HTTP ${paid.response.status}`);
+            }
+            raw = await paid.response.text();
+            value = JSON.parse(raw) as T;
+          } catch (payErr) {
+            if (payErr instanceof BudgetExceededError) throw payErr;
+            const reason = payErr instanceof Error ? payErr.message : String(payErr);
+            throw new X402PaymentError(`x402 paid request did not complete: ${reason}`, url);
           }
-          const raw = await paid.response.text();
           return {
-            value: JSON.parse(raw) as T,
+            value,
             raw,
             url,
             fetchedAt: new Date().toISOString(),
@@ -196,6 +213,9 @@ export class CoinGeckoClient {
         };
       } catch (err) {
         captureError(err, "coingecko/client.ts:196", "warning");
+        if (err instanceof X402PaymentError || err instanceof BudgetExceededError) {
+          throw err;
+        }
         if (err instanceof CoinGeckoApiError && err.status < 500 && err.status !== 429) {
           throw err;
         }

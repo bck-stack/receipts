@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { CoinGeckoApiError, CoinGeckoClient } from "../src/coingecko/client.js";
+import { CoinGeckoApiError, CoinGeckoClient, X402PaymentError } from "../src/coingecko/client.js";
+import { BudgetExceededError } from "../src/solana/budget.js";
 
 const FIXTURES_DIR = path.resolve(process.cwd(), "fixtures");
 
@@ -117,6 +118,50 @@ describe("CoinGeckoClient", () => {
     expect(res.mode).toBe("x402");
     expect(res.paidUsd).toBe(0.005);
     expect(res.paymentTx).toBe("5mockSolanaTxSig");
+  });
+
+  it("never pays twice: a paid request that fails or times out is not retried", async () => {
+    for (const failure of ["throws", "http503", "badJson"] as const) {
+      let payments = 0;
+      const client = new CoinGeckoClient({
+        mode: "x402",
+        fetchFn: async () => new Response("{}", { status: 402 }),
+        baseDelayMs: 1,
+        sleepFn: async () => {},
+        x402Handler: {
+          async payAndRetry() {
+            payments++;
+            if (failure === "throws") throw new DOMException("The operation timed out.", "TimeoutError");
+            if (failure === "http503") {
+              return { response: new Response("busy", { status: 503 }), paidUsd: 0.005, paymentTx: "sig" };
+            }
+            return { response: new Response("not json", { status: 200 }), paidUsd: 0.005, paymentTx: "sig" };
+          },
+        },
+      });
+
+      await expect(client.getTokenData(JUP)).rejects.toThrow(X402PaymentError);
+      expect(payments).toBe(1);
+    }
+  });
+
+  it("stops at once when the x402 budget is spent instead of retrying", async () => {
+    let payments = 0;
+    const client = new CoinGeckoClient({
+      mode: "x402",
+      fetchFn: async () => new Response("{}", { status: 402 }),
+      baseDelayMs: 1,
+      sleepFn: async () => {},
+      x402Handler: {
+        async payAndRetry() {
+          payments++;
+          throw new BudgetExceededError("Per-check x402 budget exceeded.");
+        },
+      },
+    });
+
+    await expect(client.getTokenData(JUP)).rejects.toThrow(BudgetExceededError);
+    expect(payments).toBe(1);
   });
 
   it("retries 429/5xx with backoff and routes public mode to geckoterminal", async () => {

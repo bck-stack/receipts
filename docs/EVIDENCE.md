@@ -33,3 +33,23 @@ All 24 JSON API fixtures under `fixtures/` preserve their exact `request_url` an
    ```
 5. **All 17 claim types + live `$BONK`/`$WIF` ticker disambiguation (`docs/CLAIMS.md`):**
    Verified live against CoinGecko Pro on `2026-12-02`; inspect locally with `npm run dev` + **Try an example**.
+
+## Mainnet run (3 Dec 2026, UTC)
+
+The agent wallet was funded with 0.50 USDC and 0.003 SOL. CoinGecko's facilitator pays the network fee for each x402 payment (fee payer `D6ZhtNQ5nT9ZnTHUbqXZsTx5MH2rPFiBBggX4hY1WePM`), so the SOL only pays for Memo seals.
+
+| What | Transaction | Result |
+| --- | --- | --- |
+| `scripts/x402-smoke.ts --send` (JUP token price) | [`234b63j1…`](https://solscan.io/tx/234b63j1DuMp6AaqQH4L88xG437tdxNevrfbZJYYDVg4PAMNhTNp4ULPXet7ZeAqRJ6Ky8SBHm6as89wA6tQtMYc) | 0.005 USDC to CoinGecko, data returned |
+| Full check, `x402` mode: pool search | [`3aaY7PVC…`](https://solscan.io/tx/3aaY7PVCzibuXqSbyEWKZi69T1bgEc9BAB22FvNR5RMvveyAFv88kGVd7NkpArncB186vC4Y4RhAS1jwM52Mowno) | 0.005 USDC |
+| Full check, `x402` mode: token data | [`26JY9iSk…`](https://solscan.io/tx/26JY9iSkkWFoXGSuon2YGfFMrvoB3FjBJgbrehd15v9rwpSuXxhc3to9ftqEf43FU8HQAzgXBMnQdT5Ynhrhp2km) | 0.005 USDC |
+| Mainnet Memo seal of the receipt | [`3ZB8R2B4…`](https://solscan.io/tx/3ZB8R2B4un3qrgSZTo23kVSWTfEGTPQs564PZ7MfnQFdGbjtcscUixzwxte5BAkgzenqh6b2h6ESGuWnoJCmP5Pj) | memo `receipts:v1:rcpt_8458cfb732:9a16a8fc…` |
+
+The receipt is public at <https://receipts-check.vercel.app/r/rcpt_8458cfb732> ($WIF: 2 of 4 claims false, liquidity $2.64M against a claimed $50M, top 10 wallets 45.23% against a claimed 20%). The whole check took 9.6 s. Check it yourself:
+
+```bash
+npm run verify -- https://receipts-check.vercel.app/r/rcpt_8458cfb732
+# hashValid: true, memoMatchesBundle: true, dataCostUsd: 0.01, paidCount: 2, onChain.status: matched
+```
+
+One earlier attempt the same evening paid for the pool search (0.005 USDC) and then waited forever on the next paid response. That run found two faults, both fixed with tests in `tests/coingecko.test.ts`: the paid request had no timeout, and a failed paid request was retried, which can pay twice. A paid request now times out after 30 s and is never retried. Total spent on the mainnet run: 0.02 USDC.
