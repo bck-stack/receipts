@@ -91,7 +91,8 @@ describe("Web UI", () => {
     expect(shareHtml).toContain("Share on X");
     expect(shareHtml).toContain("Copy link");
     expect(shareHtml).toContain("See the data");
-    expect(shareHtml).toContain("This receipt is sealed on Solana: anyone can check it hasn't been changed.");
+    expect(shareHtml).toContain("Seal: pending — wallet not funded yet.");
+    expect(shareHtml).toContain("Data: CoinGecko API");
     expect(shareHtml).toContain("Data by CoinGecko API");
 
     // Strip head/script/style and split at #proof-section to verify NO SHA-256/mint/memo above Proof!
@@ -129,5 +130,54 @@ describe("Web UI", () => {
     const og = await app(new Request(`http://localhost/r/${done.bundle.id}/og.svg`), {});
     expect(og.status).toBe(200);
     expect(og.headers.get("Content-Type")).toContain("image/svg+xml");
+  });
+
+  it("renders Can't check label, singular doesn't match grammar, deduplicates Bonk token header, and shows sealed state when signature exists", async () => {
+    const store = new MemoryBundleStore();
+    const BONK = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+    const bonkFetch: typeof fetch = async (input) => {
+      const u = String(input);
+      if (u.includes(`/tokens/${BONK}/info`)) return new Response(JSON.stringify(loadBody("pro_mid_bonk_info.json")), { status: 200 });
+      if (u.includes(`/tokens/${BONK}/top_holders`)) return new Response(JSON.stringify(loadBody("pro_mid_bonk_holders.json")), { status: 200 });
+      if (u.includes(`/tokens/${BONK}/pools`)) return new Response(JSON.stringify(loadBody("gecko_mid_bonk_pools.json")), { status: 200 });
+      if (u.includes(`/tokens/${BONK}`)) return new Response(JSON.stringify(loadBody("gecko_mid_bonk_token.json")), { status: 200 });
+      return new Response("not found", { status: 404 });
+    };
+
+    const app = createAppHandler({
+      store,
+      fetchFn: bonkFetch,
+      sealBundleFn: async (bundle) => ({
+        ...bundle,
+        seal: {
+          ...bundle.seal,
+          network: "devnet",
+          signature: "5FakeDevnetSig1111111111111111111111111111111",
+          explorerUrl: "https://explorer.solana.com/tx/5FakeDevnetSig1111111111111111111111111111111?cluster=devnet",
+        },
+      }),
+    });
+
+    const res = await app(
+      new Request("http://localhost/api/check", {
+        method: "POST",
+        body: JSON.stringify({
+          post: `$BONK ${BONK} market cap over $100M, up 400% today, team is fully doxxed`,
+        }),
+      }),
+      {}
+    );
+    expect(res.status).toBe(200);
+    const bundle = (await res.json()) as { id: string };
+    const shareHtml = await (await app(new Request(`http://localhost/r/${bundle.id}`), {})).text();
+
+    expect(shareHtml).toContain("1 of 3 claims doesn&#39;t match the data");
+    expect(shareHtml).not.toContain("1 of 3 claims don&#39;t match");
+    expect(shareHtml).toContain("Can&#39;t check");
+    expect(shareHtml).not.toContain("Uncheckable");
+    expect(shareHtml).toContain("Market data can&#39;t show who runs a project");
+    expect(shareHtml).not.toContain("Bonk</strong>");
+    expect(shareHtml).toContain("This receipt is sealed on Solana (devnet): anyone can check it hasn't been changed.");
+    expect(shareHtml).toContain("5FakeDevnetSig1111111111111111111111111111111");
   });
 });

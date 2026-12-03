@@ -52,7 +52,7 @@ export async function summarizeVerdict(
           {
             role: "system",
             content:
-              "Write one plain sentence stating only the observed evidence without repeating the verdict word (like TRUE or FALSE). Reuse only numbers from the provided evidence fields.",
+              "Write one plain sentence stating only the observed evidence without repeating the verdict word (like TRUE or FALSE). Always name the period ('now' or '24h'/'1h'/etc.) and reuse only numbers from the provided evidence fields.",
           },
           {
             role: "user",

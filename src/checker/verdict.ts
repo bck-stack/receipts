@@ -63,9 +63,9 @@ export function checkSingleClaim(
       claim,
       verdict: "UNVERIFIABLE",
       claimedDisplay: claim.rawText,
-      observedDisplay: "No onchain or market field",
+      observedDisplay: "Market data can't show who runs a project",
       observedValue: null,
-      reason: claim.unverifiableReason || "No CoinGecko endpoint covers this claim.",
+      reason: claim.unverifiableReason || "Market data can't show who runs a project.",
       ...baseMeta,
     };
   }
@@ -105,7 +105,7 @@ export function checkSingleClaim(
         claimedDisplay: formatUsd(claim.value),
         observedDisplay: formatUsd(obs),
         observedValue: obs,
-        reason: ok ? "Matches CoinGecko price within 10% tolerance." : `Observed price is ${formatUsd(obs)}.`,
+        reason: ok ? "Matches CoinGecko price now within 10% tolerance." : `Observed price now is ${formatUsd(obs)}.`,
         ...baseMeta,
       };
     }
@@ -130,7 +130,7 @@ export function checkSingleClaim(
         claimedDisplay: formatUsd(claim.value),
         observedDisplay: formatUsd(obs),
         observedValue: obs,
-        reason: ok ? "Matches CoinGecko market cap within 10%." : `Observed market cap is ${formatUsd(obs)}.`,
+        reason: ok ? "Matches CoinGecko market cap now within 10%." : `Observed market cap now is ${formatUsd(obs)}.`,
         ...baseMeta,
       };
     }
@@ -155,7 +155,7 @@ export function checkSingleClaim(
         claimedDisplay: formatUsd(claim.value),
         observedDisplay: formatUsd(obs),
         observedValue: obs,
-        reason: ok ? "Matches CoinGecko FDV within 10%." : `Observed FDV is ${formatUsd(obs)}.`,
+        reason: ok ? "Matches CoinGecko FDV now within 10%." : `Observed FDV now is ${formatUsd(obs)}.`,
         ...baseMeta,
       };
     }
@@ -180,7 +180,7 @@ export function checkSingleClaim(
         claimedDisplay: formatUsd(claim.value),
         observedDisplay: formatUsd(obs),
         observedValue: obs,
-        reason: ok ? "Matches CoinGecko pool reserves within 10%." : `Observed liquidity is ${formatUsd(obs)}.`,
+        reason: ok ? "Matches CoinGecko pool reserves now within 10%." : `Observed liquidity now is ${formatUsd(obs)}.`,
         ...baseMeta,
       };
     }
@@ -331,8 +331,8 @@ export function checkSingleClaim(
         observedDisplay: `Top ${topN} hold ${obsPct.toFixed(2)}%`,
         observedValue: Number(obsPct.toFixed(2)),
         reason: ok
-          ? `Top ${topN} holders account for ${obsPct.toFixed(2)}%.`
-          : `Top ${topN} holders hold ${obsPct.toFixed(2)}% vs claimed ${comp === "lte" ? "under" : "over"} ${claim.value}%.`,
+          ? `Top ${topN} holders account for ${obsPct.toFixed(2)}% now.`
+          : `Top ${topN} holders hold ${obsPct.toFixed(2)}% now vs claimed ${comp === "lte" ? "under" : "over"} ${claim.value}%.`,
         sourceUrl: src.url,
         fetchedAt: src.fetchedAt,
         evidenceSha256: src.sha256,
@@ -362,7 +362,7 @@ export function checkSingleClaim(
         claimedDisplay: `${claim.value.toLocaleString("en-US")} holders`,
         observedDisplay: `${obs.toLocaleString("en-US")} holders`,
         observedValue: obs,
-        reason: ok ? `Matches ${obs.toLocaleString("en-US")} holders.` : `Observed ${obs.toLocaleString("en-US")} holders.`,
+        reason: ok ? `Matches ${obs.toLocaleString("en-US")} holders now.` : `Observed ${obs.toLocaleString("en-US")} holders now.`,
         sourceUrl: src.url,
         fetchedAt: src.fetchedAt,
         evidenceSha256: src.sha256,
@@ -395,8 +395,8 @@ export function checkSingleClaim(
         observedDisplay: `mint_authority: ${rawAuth}`,
         observedValue: rawAuth,
         reason: ok
-          ? `Mint authority is ${isActive ? "active" : "renounced"} (${rawAuth}).`
-          : `CoinGecko reports mint_authority="${rawAuth}".`,
+          ? `Mint authority is ${isActive ? "active" : "renounced"} now (${rawAuth}).`
+          : `CoinGecko reports mint_authority="${rawAuth}" now.`,
         sourceUrl: src.url,
         fetchedAt: src.fetchedAt,
         evidenceSha256: src.sha256,
@@ -429,8 +429,8 @@ export function checkSingleClaim(
         observedDisplay: `freeze_authority: ${rawAuth}`,
         observedValue: rawAuth,
         reason: ok
-          ? `Freeze authority is ${isActive ? "active" : "renounced"} (${rawAuth}).`
-          : `CoinGecko reports freeze_authority="${rawAuth}".`,
+          ? `Freeze authority is ${isActive ? "active" : "renounced"} now (${rawAuth}).`
+          : `CoinGecko reports freeze_authority="${rawAuth}" now.`,
         sourceUrl: src.url,
         fetchedAt: src.fetchedAt,
         evidenceSha256: src.sha256,
@@ -464,8 +464,8 @@ export function checkSingleClaim(
         observedDisplay: `${ageDays} days (since ${createdIso.slice(0, 10)})`,
         observedValue: ageDays,
         reason: ok
-          ? `Oldest tracked pool is ${ageDays} days old.`
-          : `Tracked pool is ${ageDays} days old, younger than claimed ${claim.value} days.`,
+          ? `Oldest tracked pool is ${ageDays} days old now.`
+          : `Tracked pool is ${ageDays} days old now, younger than claimed ${claim.value} days.`,
         sourceUrl: src.url,
         fetchedAt: src.fetchedAt,
         evidenceSha256: src.sha256,
@@ -497,7 +497,7 @@ export function checkSingleClaim(
         claimedDisplay: `>= ${claim.value} pools`,
         observedDisplay: `${count} pools tracked`,
         observedValue: count,
-        reason: ok ? `CoinGecko tracks ${count} pools.` : `CoinGecko tracks ${count} pools (< ${claim.value}).`,
+        reason: ok ? `CoinGecko tracks ${count} pools now.` : `CoinGecko tracks ${count} pools now (< ${claim.value}).`,
         sourceUrl: src.url,
         fetchedAt: src.fetchedAt,
         evidenceSha256: src.sha256,
@@ -530,8 +530,8 @@ export function checkSingleClaim(
         observedDisplay: matched ? `Found on ${claim.targetName}` : `Not found in ${tickers.length} CoinGecko tickers`,
         observedValue: matched,
         reason: matched
-          ? `Active ticker found on ${claim.targetName} in CoinGecko.`
-          : `${claim.targetName} was not found among ${tickers.length} CoinGecko tickers.`,
+          ? `Active ticker found on ${claim.targetName} in CoinGecko now.`
+          : `${claim.targetName} was not found among ${tickers.length} CoinGecko tickers now.`,
         sourceUrl: snap.coinDetails.url,
         fetchedAt: snap.coinDetails.fetchedAt,
         evidenceSha256: snap.coinDetails.sha256,
@@ -573,7 +573,7 @@ export function checkSingleClaim(
           claimedDisplay: `${claim.value}% from ATH`,
           observedDisplay: `${obs.toFixed(2)}% from ATH ($${md.ath?.usd})`,
           observedValue: Number(obs.toFixed(2)),
-          reason: `CoinGecko ATH is $${md.ath?.usd} (${obs.toFixed(2)}% change).`,
+          reason: `CoinGecko ATH is $${md.ath?.usd} (${obs.toFixed(2)}% change now).`,
           sourceUrl: snap.coinDetails.url,
           fetchedAt: snap.coinDetails.fetchedAt,
           evidenceSha256: snap.coinDetails.sha256,
@@ -600,7 +600,7 @@ export function checkSingleClaim(
         claimedDisplay: formatUsd(claim.value),
         observedDisplay: formatUsd(athUsd),
         observedValue: athUsd,
-        reason: `CoinGecko ATH is ${formatUsd(athUsd)}.`,
+        reason: `CoinGecko ATH is ${formatUsd(athUsd)} now.`,
         sourceUrl: snap.coinDetails.url,
         fetchedAt: snap.coinDetails.fetchedAt,
         evidenceSha256: snap.coinDetails.sha256,
@@ -629,8 +629,8 @@ export function checkSingleClaim(
         observedDisplay: hit ? "In Solana trending pools" : "Not in top Solana trending pools",
         observedValue: hit,
         reason: hit
-          ? "Token appears in CoinGecko Solana trending_pools."
-          : "Token is not in CoinGecko Solana trending_pools.",
+          ? "Token appears in CoinGecko Solana trending pools now."
+          : "Token is not in CoinGecko Solana trending pools now.",
         sourceUrl: snap.trendingPools.url,
         fetchedAt: snap.trendingPools.fetchedAt,
         evidenceSha256: snap.trendingPools.sha256,

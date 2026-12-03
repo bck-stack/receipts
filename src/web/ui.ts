@@ -37,6 +37,19 @@ function formatUtcTime(iso: string): string {
   return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} UTC`;
 }
 
+function verdictDisplayLabel(verdict: string): string {
+  return verdict === "UNVERIFIABLE" ? "Can't check" : verdict;
+}
+
+function renderTokenHeaderHtml(symbol: string, name: string): string {
+  const sym = symbol.trim();
+  const nm = name.trim();
+  if (!nm || nm.toLowerCase() === sym.toLowerCase()) {
+    return `<span class="token-pill">${escapeHtml(sym)}</span>`;
+  }
+  return `<span class="token-pill">${escapeHtml(sym)}</span><strong>${escapeHtml(nm)}</strong>`;
+}
+
 function renderTallyPillsHtml(counts: {
   TRUE: number;
   FALSE: number;
@@ -50,7 +63,7 @@ function renderTallyPillsHtml(counts: {
       ? `<span class="badge badge-MISLEADING">${counts.MISLEADING} Misleading</span>`
       : "",
     counts.UNVERIFIABLE > 0
-      ? `<span class="badge badge-UNVERIFIABLE">${counts.UNVERIFIABLE} Uncheckable</span>`
+      ? `<span class="badge badge-UNVERIFIABLE">${counts.UNVERIFIABLE} Can't check</span>`
       : "",
   ]
     .filter(Boolean)
@@ -64,7 +77,7 @@ function renderCostSummary(bundle: EvidenceBundle): string {
     const labelCount = count || 1;
     return `This check bought ${labelCount} data point${labelCount === 1 ? "" : "s"} from CoinGecko for $${bundle.costs.dataCostUsd.toFixed(3)} on Solana`;
   }
-  return "Data fetched with Pro key";
+  return "Data: CoinGecko API";
 }
 
 const SHARED_CSS = `
@@ -266,7 +279,7 @@ export function renderHomePage(): string {
     </main>
 
     <footer>
-      <span>Every number is checked against live CoinGecko market data and sealed on Solana.</span>
+      <span>Every number is checked against live CoinGecko market data; sealed on Solana when funded.</span>
       <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">Data by CoinGecko API</a>
     </footer>
   </div>
@@ -298,10 +311,10 @@ export function renderHomePage(): string {
       }
       const bad = f + m, n = verdicts.length;
       if (n === 0) return { t, f, m, u, bad, text: "No verifiable claims found" };
-      if (bad > 0) return { t, f, m, u, bad, text: bad + " of " + n + (n === 1 ? " claim doesn't" : " claims don't") + " match the data" };
+      if (bad > 0) return { t, f, m, u, bad, text: bad + " of " + n + (n === 1 ? " claim" : " claims") + (bad === 1 ? " doesn't" : " don't") + " match the data" };
       if (t > 0 && u === 0) return { t, f, m, u, bad, text: "All " + t + (t === 1 ? " claim matches" : " claims match") + " the data" };
-      if (t > 0) return { t, f, m, u, bad, text: t + " of " + n + " claims match the data" };
-      return { t, f, m, u, bad, text: n + " claims cannot be checked on-chain" };
+      if (t > 0) return { t, f, m, u, bad, text: t + " of " + n + (n === 1 ? " claim matches" : " claims match") + " the data" };
+      return { t, f, m, u, bad, text: n + (n === 1 ? " claim" : " claims") + " can't be checked on-chain" };
     }
 
     function renderError(msg) {
@@ -316,12 +329,13 @@ export function renderHomePage(): string {
         '<span class="badge badge-TRUE">' + sum.t + ' True</span> ' +
         '<span class="badge badge-FALSE">' + sum.f + ' False</span>' +
         (sum.m > 0 ? ' <span class="badge badge-MISLEADING">' + sum.m + ' Misleading</span>' : '') +
-        (sum.u > 0 ? ' <span class="badge badge-UNVERIFIABLE">' + sum.u + ' Uncheckable</span>' : '');
+        (sum.u > 0 ? ' <span class="badge badge-UNVERIFIABLE">' + sum.u + ' Can\\'t check</span>' : '');
       const resNote = b.token && b.token.resolutionNote ? '<p class="sub">' + esc(b.token.resolutionNote) + '</p>' : '';
 
       const cards = verdicts.map((v) => {
+        const badgeText = v.verdict === "UNVERIFIABLE" ? "Can't check" : v.verdict;
         return '<div class="claim-card">' +
-          '<span class="badge badge-' + esc(v.verdict) + '">' + esc(v.verdict) + '</span>' +
+          '<span class="badge badge-' + esc(v.verdict) + '">' + esc(badgeText) + '</span>' +
           '<p class="claim-quote">"' + esc(v.claim.rawText) + '"</p>' +
           '<div class="compare-grid">' +
             '<div class="compare-box"><div class="compare-kicker">Claimed</div><div class="compare-val">' + esc(v.claimedDisplay) + '</div></div>' +
@@ -334,17 +348,27 @@ export function renderHomePage(): string {
 
       const costLine = (b.costs && b.costs.dataCostUsd > 0)
         ? 'Data cost: $' + b.costs.dataCostUsd.toFixed(3) + ' · paid on Solana'
-        : 'Data cost: Pro key';
-      const sigHtml = b.seal && b.seal.signature && b.seal.explorerUrl
+        : 'Data: CoinGecko API';
+      const hasSig = Boolean(b.seal && b.seal.signature && b.seal.explorerUrl);
+      const sealHeadline = hasSig
+        ? 'This receipt is sealed on Solana (' + esc(b.seal.network) + '): anyone can check it hasn\\'t been changed.'
+        : 'Seal: pending — wallet not funded yet.';
+      const sigHtml = hasSig
         ? 'Solana transaction: <a href="' + esc(b.seal.explorerUrl) + '" target="_blank" rel="noreferrer">' + esc(b.seal.signature) + '</a>\\n'
-        : '';
+        : 'Seal status: pending — wallet not funded yet (' + esc(b.seal.network) + ')\\n';
+
+      const sym = String((b.token && b.token.symbol) || "").trim();
+      const nm = String((b.token && b.token.name) || "").trim();
+      const tokenHeader = (!nm || nm.toLowerCase() === sym.toLowerCase())
+        ? '<span class="token-pill">' + esc(sym) + '</span>'
+        : '<span class="token-pill">' + esc(sym) + '</span><strong>' + esc(nm) + '</strong>';
 
       const shareUrl = window.location.origin + '/r/' + encodeURIComponent(b.id);
       const xIntent = 'https://twitter.com/intent/tweet?text=' + encodeURIComponent(sum.text + ' (' + b.token.symbol + ') ' + shareUrl);
 
       resultArea.innerHTML =
         '<div class="card hero-card ' + cls + '">' +
-          '<div class="token-row"><span class="token-pill">' + esc(b.token.symbol) + '</span><strong>' + esc(b.token.name) + '</strong></div>' +
+          '<div class="token-row">' + tokenHeader + '</div>' +
           '<div class="hero-headline">' + esc(sum.text) + '</div>' +
           '<div style="margin-bottom:8px;">' + tally + '</div>' +
           '<p class="sub">Checked ' + esc(fmtUtc(b.createdAt)) + ' · Data by CoinGecko API</p>' +
@@ -357,7 +381,7 @@ export function renderHomePage(): string {
         '</div>' +
         (cards || '<div class="card"><p>No verifiable claims found in that post.</p></div>') +
         '<div class="card">' +
-          '<p class="sub" style="margin:0 0 8px;">This receipt is sealed on Solana: anyone can check it hasn\\'t been changed.</p>' +
+          '<p class="sub" style="margin:0 0 8px;">' + sealHeadline + '</p>' +
           '<details id="proof-section"><summary>Proof · ' + esc(costLine) + '</summary>' +
             '<pre class="mono">Token address (mint): ' + esc(b.token.address) + '\\n' +
             'Bundle SHA-256: ' + esc(b.bundleSha256) + '\\n' +
@@ -454,7 +478,8 @@ export function renderSharePage(bundle: EvidenceBundle, origin: string): string 
   const { counts, mismatchCount, headline } = summarizeVerdictCounts(bundle);
   const heroClass = mismatchCount > 0 ? "has-false" : counts.TRUE > 0 ? "all-true" : "";
   const title = `${bundle.token.symbol}: ${headline}`;
-  const desc = `${bundle.verdicts.length} claims checked for ${bundle.token.name} against CoinGecko market data and sealed on Solana.`;
+  const hasSeal = Boolean(bundle.seal.signature && bundle.seal.explorerUrl);
+  const desc = `${bundle.verdicts.length} claims checked for ${bundle.token.name} against CoinGecko market data${hasSeal ? " and sealed on Solana" : ""}.`;
   const pngOgUrl = `${origin}/r/${encodeURIComponent(bundle.id)}/card.png`;
   const shareUrl = `${origin}/r/${encodeURIComponent(bundle.id)}`;
   const xIntentUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(`${title} ${shareUrl}`)}`;
@@ -463,7 +488,7 @@ export function renderSharePage(bundle: EvidenceBundle, origin: string): string 
   const claimsHtml = bundle.verdicts
     .map(
       (v) => `<article class="claim-card">
-        <span class="badge badge-${escapeHtml(v.verdict)}">${escapeHtml(v.verdict)}</span>
+        <span class="badge badge-${escapeHtml(v.verdict)}">${escapeHtml(verdictDisplayLabel(v.verdict))}</span>
         <p class="claim-quote">"${escapeHtml(v.claim.rawText)}"</p>
         <div class="compare-grid">
           <div class="compare-box">
@@ -528,8 +553,7 @@ export function renderSharePage(bundle: EvidenceBundle, origin: string): string 
     <main>
       <section class="card hero-card ${heroClass}" aria-label="Verdict summary">
         <div class="token-row">
-          <span class="token-pill">${escapeHtml(bundle.token.symbol)}</span>
-          <strong>${escapeHtml(bundle.token.name)}</strong>
+          ${renderTokenHeaderHtml(bundle.token.symbol, bundle.token.name)}
         </div>
         <h1 class="hero-headline">${escapeHtml(headline)}</h1>
         <div style="margin-bottom:8px;">${renderTallyPillsHtml(counts)}</div>
@@ -547,16 +571,20 @@ export function renderSharePage(bundle: EvidenceBundle, origin: string): string 
       </section>
 
       <section class="card" aria-label="Cryptographic proof">
-        <p class="sub" style="margin:0 0 8px;">This receipt is sealed on Solana: anyone can check it hasn't been changed.</p>
+        <p class="sub" style="margin:0 0 8px;">${
+          hasSeal
+            ? `This receipt is sealed on Solana (${escapeHtml(bundle.seal.network)}): anyone can check it hasn't been changed.`
+            : "Seal: pending — wallet not funded yet."
+        }</p>
         <details id="proof-section">
           <summary>Proof · ${escapeHtml(renderCostSummary(bundle))}</summary>
           <pre class="mono">Token mint address: ${escapeHtml(bundle.token.address)}
 Bundle SHA-256: ${escapeHtml(bundle.bundleSha256)}
 Solana Memo (${escapeHtml(bundle.seal.network)}): ${escapeHtml(bundle.seal.memo)}
 ${
-  bundle.seal.signature && bundle.seal.explorerUrl
-    ? `Solana seal signature: <a href="${escapeHtml(bundle.seal.explorerUrl)}" target="_blank" rel="noreferrer">${escapeHtml(bundle.seal.signature)}</a>`
-    : `Seal status: unsealed (${escapeHtml(bundle.seal.network)})`
+  hasSeal
+    ? `Solana seal signature: <a href="${escapeHtml(bundle.seal.explorerUrl!)}" target="_blank" rel="noreferrer">${escapeHtml(bundle.seal.signature!)}</a>`
+    : `Seal: pending — wallet not funded yet (${escapeHtml(bundle.seal.network)})`
 }
 ${x402TxLines ? `\n${x402TxLines}` : ""}</pre>
           <div class="actions">
@@ -653,17 +681,22 @@ export function renderOgSvg(bundle: EvidenceBundle): string {
       return `
         <rect x="64" y="${y}" width="1072" height="84" rx="10" fill="#ffffff" stroke="#ddd7ca" stroke-width="2" />
         <rect x="82" y="${y + 22}" width="132" height="36" rx="18" fill="${badgeBg}" />
-        <text x="148" y="${y + 46}" text-anchor="middle" font-family="Inter, sans-serif" font-size="16" font-weight="700" fill="#ffffff">${escapeHtml(v.verdict)}</text>
+        <text x="148" y="${y + 46}" text-anchor="middle" font-family="Inter, sans-serif" font-size="16" font-weight="700" fill="#ffffff">${escapeHtml(verdictDisplayLabel(v.verdict))}</text>
         <text x="234" y="${y + 34}" font-family="Inter, sans-serif" font-size="20" font-weight="700" fill="#14181f">"${escapeHtml(snippet)}"</text>
         <text x="234" y="${y + 66}" font-family="Inter, sans-serif" font-size="19" fill="#525b68">Claimed: ${escapeHtml(v.claimedDisplay)}  ->  Actually: ${escapeHtml(v.observedDisplay)}</text>
       `;
     })
     .join("");
 
+  const tokenLabel =
+    bundle.token.name.trim().toLowerCase() === bundle.token.symbol.trim().toLowerCase()
+      ? bundle.token.symbol
+      : `${bundle.token.symbol} (${bundle.token.name})`;
+
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
     <rect width="1200" height="630" fill="#f7f5f0" />
     <rect x="34" y="30" width="1132" height="570" rx="18" fill="#f7f5f0" stroke="#14181f" stroke-width="3" />
-    <text x="64" y="84" font-family="Inter, sans-serif" font-size="20" font-weight="700" fill="#525b68">RECEIPTS · ${escapeHtml(bundle.token.symbol)} (${escapeHtml(bundle.token.name)})</text>
+    <text x="64" y="84" font-family="Inter, sans-serif" font-size="20" font-weight="700" fill="#525b68">RECEIPTS · ${escapeHtml(tokenLabel)}</text>
     <text x="1136" y="84" text-anchor="end" font-family="Inter, sans-serif" font-size="18" fill="#525b68">${escapeHtml(formatUtcTime(bundle.createdAt))}</text>
     <text x="64" y="142" font-family="Inter, sans-serif" font-size="40" font-weight="700" fill="#14181f">${escapeHtml(headline)}</text>
 
@@ -676,11 +709,11 @@ export function renderOgSvg(bundle: EvidenceBundle): string {
     <rect x="436" y="176" width="220" height="52" rx="26" fill="#fef6e0" />
     <text x="546" y="210" text-anchor="middle" font-family="Inter, sans-serif" font-size="24" font-weight="700" fill="#8a5300">${counts.MISLEADING} Misleading</text>
 
-    <rect x="672" y="176" width="220" height="52" rx="26" fill="#eef0f4" />
-    <text x="782" y="210" text-anchor="middle" font-family="Inter, sans-serif" font-size="24" font-weight="700" fill="#3e4756">${counts.UNVERIFIABLE} N/A</text>
+    <rect x="672" y="176" width="240" height="52" rx="26" fill="#eef0f4" />
+    <text x="792" y="210" text-anchor="middle" font-family="Inter, sans-serif" font-size="24" font-weight="700" fill="#3e4756">${counts.UNVERIFIABLE} Can't check</text>
 
     ${claimRows}
-    <text x="64" y="576" font-family="Inter, sans-serif" font-size="17" fill="#525b68">Sealed on Solana (${escapeHtml(bundle.seal.network)}) · /r/${escapeHtml(bundle.id)}</text>
+    <text x="64" y="576" font-family="Inter, sans-serif" font-size="17" fill="#525b68">${bundle.seal.signature ? `Sealed on Solana (${escapeHtml(bundle.seal.network)})` : `Seal pending (${escapeHtml(bundle.seal.network)})`} · /r/${escapeHtml(bundle.id)}</text>
     <text x="1136" y="576" text-anchor="end" font-family="Inter, sans-serif" font-size="17" font-weight="700" fill="#525b68">Data by CoinGecko API</text>
   </svg>`;
 }
@@ -693,8 +726,7 @@ export function renderRecentPage(bundles: EvidenceBundle[]): string {
       return `<article class="card">
         <div class="token-row" style="justify-content:space-between;">
           <div>
-            <span class="token-pill">${escapeHtml(b.token.symbol)}</span>
-            <strong>${escapeHtml(b.token.name)}</strong>
+            ${renderTokenHeaderHtml(b.token.symbol, b.token.name)}
           </div>
           <span class="sub" style="margin:0;">${escapeHtml(formatUtcTime(b.createdAt))}</span>
         </div>

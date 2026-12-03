@@ -68,6 +68,10 @@ describe("Checker", () => {
     expect(byType.lp_locked_or_burned.verdict).toBe("UNVERIFIABLE");
     expect(byType.cex_listing.verdict).toBe("TRUE");
     expect(byType.unverifiable.verdict).toBe("UNVERIFIABLE");
+    expect(byType.unverifiable.observedDisplay).toBe("Market data can't show who runs a project");
+    expect(byType.price_change.reason).toContain("24h");
+    expect(byType.liquidity_usd.reason).toContain("now");
+    expect(byType.holders_count.reason).toContain("now");
   });
 
   it("handles MISLEADING period mismatch, null authorities on pump tokens, stale data, and missing tokens", async () => {
