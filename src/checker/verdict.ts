@@ -40,21 +40,45 @@ function numericReason(
   claimed: number,
   comparator: ExtractedClaim["comparator"],
   ok: boolean,
-  fmt: (n: number) => string
+  fmt: (n: number) => string,
+  tolText = "10%"
 ): string {
   const mode = comparator || "eq";
   const obs = fmt(observed);
   const cl = fmt(claimed);
   if (mode === "gte" || mode === "gt") {
     if (!ok) return `${label} is ${obs}, below the claimed ${cl}.`;
-    return observed >= claimed ? `${label} is ${obs}, above the claimed ${cl}.` : `${label} is ${obs}, within 10% of the claimed ${cl}.`;
+    if (observed > claimed) return `${label} is ${obs}, above the claimed ${cl}.`;
+    if (observed === claimed) return `${label} is ${obs}, at or above the claimed ${cl}.`;
+    return `${label} is ${obs}, within ${tolText} of the claimed ${cl}.`;
   }
   if (mode === "lte" || mode === "lt") {
     if (!ok) return `${label} is ${obs}, above the claimed ${cl}.`;
-    return observed <= claimed ? `${label} is ${obs}, below the claimed ${cl}.` : `${label} is ${obs}, within 10% of the claimed ${cl}.`;
+    if (observed < claimed) return `${label} is ${obs}, below the claimed ${cl}.`;
+    if (observed === claimed) return `${label} is ${obs}, at or below the claimed ${cl}.`;
+    return `${label} is ${obs}, within ${tolText} of the claimed ${cl}.`;
   }
-  return ok ? `${label} is ${obs}, within 10% of the claimed ${cl}.` : `${label} is ${obs}, more than 10% away from the claimed ${cl}.`;
+  if (ok) return `${label} is ${obs}, within ${tolText} of the claimed ${cl}.`;
+  if (claimed === 0) return `${label} is ${obs}, away from the claimed ${cl}.`;
+  return `${label} is ${obs}, more than ${tolText} ${observed > claimed ? "above" : "below"} the claimed ${cl}.`;
 }
+
+function comparatorSymbol(mode: ExtractedClaim["comparator"]): string {
+  if (mode === "gt") return ">";
+  if (mode === "gte") return ">=";
+  if (mode === "lt") return "<";
+  if (mode === "lte") return "<=";
+  return "=";
+}
+
+const POOL_PERIOD_LABELS: Record<string, string> = {
+  m5: "5m",
+  m15: "15m",
+  m30: "30m",
+  h1: "1h",
+  h6: "6h",
+  h24: "24h",
+};
 
 function formatUsd(n: number): string {
   if (Math.abs(n) >= 1_000_000) return `$${(n / 1_000_000).toFixed(2)}M`;
@@ -262,17 +286,31 @@ export function checkSingleClaim(
         };
       }
 
-      const exactMatch = Math.abs(obs - claim.value) <= CHECKER_TOLERANCES.percentPoints ||
-        compareNumeric(claim.value, obs, "eq", CHECKER_TOLERANCES.numericRelative);
+      const mode = claim.comparator || "eq";
+      const tol = CHECKER_TOLERANCES.percentPoints;
+      const ok =
+        mode === "gte" || mode === "gt"
+          ? obs >= claim.value - tol
+          : mode === "lte" || mode === "lt"
+            ? obs <= claim.value + tol
+            : Math.abs(obs - claim.value) <= tol ||
+              compareNumeric(claim.value, obs, "eq", CHECKER_TOLERANCES.numericRelative);
 
-      if (exactMatch) {
+      const claimedPctDisplay = `${mode === "eq" ? "" : `${comparatorSymbol(mode)} `}${claim.value}% (${period})`;
+      const observedPctDisplay = `${obs.toFixed(2)}% (${period})`;
+
+      if (ok) {
+        const reason =
+          mode === "eq"
+            ? `${period} price change is ${obs.toFixed(2)}%, within tolerance of the claimed ${claim.value.toFixed(2)}%.`
+            : numericReason(`${period} price change`, obs, claim.value, mode, true, (n) => `${n.toFixed(2)}%`, "2pp");
         return {
           claim,
           verdict: "TRUE",
-          claimedDisplay: `${claim.value}% (${period})`,
-          observedDisplay: `${obs.toFixed(2)}% (${period})`,
+          claimedDisplay: claimedPctDisplay,
+          observedDisplay: observedPctDisplay,
           observedValue: obs,
-          reason: `Matches ${period} price change (${obs.toFixed(2)}%).`,
+          reason,
           sourceUrl: src.url,
           fetchedAt: src.fetchedAt,
           evidenceSha256: src.sha256,
@@ -280,32 +318,40 @@ export function checkSingleClaim(
       }
 
       // Check for period-mismatch (MISLEADING): e.g. claims "up 20% today (24h)" while 1h/5m is ~20% but 24h is negative
-      const altMatch = Object.entries(pctMap).find(([k, v]) => {
-        if (k === key || v == null) return false;
-        const alt = Number(v);
-        return Number.isFinite(alt) && Math.abs(alt - claim.value!) <= Math.max(2.0, Math.abs(claim.value!) * 0.15);
-      });
+      const altMatch =
+        mode === "eq"
+          ? Object.entries(pctMap).find(([k, v]) => {
+              if (k === key || v == null) return false;
+              const alt = Number(v);
+              return Number.isFinite(alt) && Math.abs(alt - claim.value!) <= Math.max(2.0, Math.abs(claim.value!) * 0.15);
+            })
+          : undefined;
       if (altMatch) {
+        const altLabel = POOL_PERIOD_LABELS[altMatch[0]] || altMatch[0];
         return {
           claim,
           verdict: "MISLEADING",
-          claimedDisplay: `${claim.value}% (${period})`,
-          observedDisplay: `${obs.toFixed(2)}% (${period})`,
+          claimedDisplay: claimedPctDisplay,
+          observedDisplay: observedPctDisplay,
           observedValue: obs,
-          reason: `Period mismatch: ${period} change is ${obs.toFixed(2)}%, while ${altMatch[0]} was ${Number(altMatch[1]).toFixed(2)}%.`,
+          reason: `Period mismatch: ${period} change is ${obs.toFixed(2)}%, whereas ${altLabel} change was ${Number(altMatch[1]).toFixed(2)}% near the claimed ${claim.value.toFixed(2)}%.`,
           sourceUrl: src.url,
           fetchedAt: src.fetchedAt,
           evidenceSha256: src.sha256,
         };
       }
 
+      const failReason =
+        mode === "eq"
+          ? `${period} price change is ${obs.toFixed(2)}%, ${obs > claim.value ? "above" : "below"} the claimed ${claim.value.toFixed(2)}%.`
+          : numericReason(`${period} price change`, obs, claim.value, mode, false, (n) => `${n.toFixed(2)}%`, "2pp");
       return {
         claim,
         verdict: "FALSE",
-        claimedDisplay: `${claim.value}% (${period})`,
-        observedDisplay: `${obs.toFixed(2)}% (${period})`,
+        claimedDisplay: claimedPctDisplay,
+        observedDisplay: observedPctDisplay,
         observedValue: obs,
-        reason: `Observed ${period} price change is ${obs.toFixed(2)}%.`,
+        reason: failReason,
         sourceUrl: src.url,
         fetchedAt: src.fetchedAt,
         evidenceSha256: src.sha256,
@@ -341,20 +387,28 @@ export function checkSingleClaim(
       }
 
       const comp = claim.comparator || "lte";
+      const tol = CHECKER_TOLERANCES.percentPoints;
       const ok =
         comp === "lte" || comp === "lt"
-          ? obsPct <= claim.value + CHECKER_TOLERANCES.percentPoints
-          : obsPct >= claim.value - CHECKER_TOLERANCES.percentPoints;
+          ? obsPct <= claim.value + tol
+          : comp === "gte" || comp === "gt"
+            ? obsPct >= claim.value - tol
+            : Math.abs(obsPct - claim.value) <= tol;
+
+      const reason =
+        comp === "eq"
+          ? ok
+            ? `Top ${topN} holders hold ${obsPct.toFixed(2)}% now, within 2pp of the claimed ${claim.value}%.`
+            : `Top ${topN} holders hold ${obsPct.toFixed(2)}% now, ${obsPct > claim.value ? "above" : "below"} the claimed ${claim.value}%.`
+          : numericReason(`Top ${topN} holders now`, obsPct, claim.value, comp, ok, (n) => `${n.toFixed(2)}%`, "2pp");
 
       return {
         claim,
         verdict: ok ? "TRUE" : "FALSE",
-        claimedDisplay: `Top ${topN} ${comp === "lte" ? "<=" : ">="} ${claim.value}%`,
+        claimedDisplay: `Top ${topN} ${comparatorSymbol(comp)} ${claim.value}%`,
         observedDisplay: `Top ${topN} hold ${obsPct.toFixed(2)}%`,
         observedValue: Number(obsPct.toFixed(2)),
-        reason: ok
-          ? `Top ${topN} holders account for ${obsPct.toFixed(2)}% now.`
-          : `Top ${topN} holders hold ${obsPct.toFixed(2)}% now vs claimed ${comp === "lte" ? "under" : "over"} ${claim.value}%.`,
+        reason,
         sourceUrl: src.url,
         fetchedAt: src.fetchedAt,
         evidenceSha256: src.sha256,
@@ -417,8 +471,8 @@ export function checkSingleClaim(
         observedDisplay: `mint_authority: ${rawAuth}`,
         observedValue: rawAuth,
         reason: ok
-          ? `Mint authority is ${isActive ? "active" : "renounced"} now (${rawAuth}).`
-          : `CoinGecko reports mint_authority="${rawAuth}" now.`,
+          ? `Mint authority is ${isActive ? "active" : "renounced"} now (${rawAuth}), as claimed.`
+          : `Mint authority is ${isActive ? "active" : "renounced"} now (${rawAuth}), not ${expectedActive ? "active" : "renounced"} as claimed.`,
         sourceUrl: src.url,
         fetchedAt: src.fetchedAt,
         evidenceSha256: src.sha256,
@@ -451,8 +505,8 @@ export function checkSingleClaim(
         observedDisplay: `freeze_authority: ${rawAuth}`,
         observedValue: rawAuth,
         reason: ok
-          ? `Freeze authority is ${isActive ? "active" : "renounced"} now (${rawAuth}).`
-          : `CoinGecko reports freeze_authority="${rawAuth}" now.`,
+          ? `Freeze authority is ${isActive ? "active" : "renounced"} now (${rawAuth}), as claimed.`
+          : `Freeze authority is ${isActive ? "active" : "renounced"} now (${rawAuth}), not ${expectedActive ? "active" : "renounced"} as claimed.`,
         sourceUrl: src.url,
         fetchedAt: src.fetchedAt,
         evidenceSha256: src.sha256,
@@ -478,16 +532,27 @@ export function checkSingleClaim(
         };
       }
       const ageDays = Math.max(0, Math.floor((nowMs - Date.parse(createdIso)) / 86_400_000));
-      const ok = ageDays >= claim.value - CHECKER_TOLERANCES.ageDays;
+      const mode = claim.comparator || "gte";
+      const tol = CHECKER_TOLERANCES.ageDays;
+      const ok =
+        mode === "gte" || mode === "gt"
+          ? ageDays >= claim.value - tol
+          : mode === "lte" || mode === "lt"
+            ? ageDays <= claim.value + tol
+            : Math.abs(ageDays - claim.value) <= tol;
+      const reason =
+        mode === "eq"
+          ? ok
+            ? `Pool age now is ${ageDays} days, within 1 day of the claimed ${claim.value} days.`
+            : `Pool age now is ${ageDays} days, ${ageDays > claim.value ? "above" : "below"} the claimed ${claim.value} days.`
+          : numericReason("Pool age now", ageDays, claim.value, mode, ok, (n) => `${n} days`, "1 day");
       return {
         claim,
         verdict: ok ? "TRUE" : "FALSE",
-        claimedDisplay: `>= ${claim.value} days`,
+        claimedDisplay: `${comparatorSymbol(mode)} ${claim.value} days`,
         observedDisplay: `${ageDays} days (since ${createdIso.slice(0, 10)})`,
         observedValue: ageDays,
-        reason: ok
-          ? `Oldest tracked pool is ${ageDays} days old now.`
-          : `Tracked pool is ${ageDays} days old now, younger than claimed ${claim.value} days.`,
+        reason,
         sourceUrl: src.url,
         fetchedAt: src.fetchedAt,
         evidenceSha256: src.sha256,
@@ -512,14 +577,32 @@ export function checkSingleClaim(
           evidenceSha256: src.sha256,
         };
       }
-      const ok = count >= claim.value;
+      const mode = claim.comparator || "gte";
+      const ok =
+        mode === "gt"
+          ? count > claim.value
+          : mode === "gte"
+            ? count >= claim.value
+            : mode === "lt"
+              ? count < claim.value
+              : mode === "lte"
+                ? count <= claim.value
+                : count === claim.value;
+      const reason =
+        mode === "eq"
+          ? ok
+            ? `CoinGecko tracks ${count} pools now, equal to the claimed ${claim.value}.`
+            : `CoinGecko tracks ${count} pools now, ${count > claim.value ? "above" : "below"} the claimed ${claim.value}.`
+          : ok
+            ? `CoinGecko tracks ${count} pools now, ${count === claim.value ? (mode.includes("gt") ? "at or above" : "at or below") : count > claim.value ? "above" : "below"} the claimed ${claim.value}.`
+            : `CoinGecko tracks ${count} pools now, ${mode === "gt" || mode === "gte" ? (count === claim.value ? "equal to (not above)" : "below") : count === claim.value ? "equal to (not below)" : "above"} the claimed ${claim.value}.`;
       return {
         claim,
         verdict: ok ? "TRUE" : "FALSE",
-        claimedDisplay: `>= ${claim.value} pools`,
+        claimedDisplay: `${comparatorSymbol(mode)} ${claim.value} pools`,
         observedDisplay: `${count} pools tracked`,
         observedValue: count,
-        reason: ok ? `CoinGecko tracks ${count} pools now.` : `CoinGecko tracks ${count} pools now (< ${claim.value}).`,
+        reason,
         sourceUrl: src.url,
         fetchedAt: src.fetchedAt,
         evidenceSha256: src.sha256,
@@ -535,7 +618,7 @@ export function checkSingleClaim(
           claimedDisplay: claim.targetName || claim.rawText,
           observedDisplay: "No CoinGecko coin listing",
           observedValue: false,
-          reason: `Token ${snap.symbol} has no CoinGecko coin listing for centralized exchanges.`,
+          reason: `Token ${snap.symbol} has no CoinGecko coin listing now for centralized exchanges.`,
           ...baseMeta,
         };
       }
@@ -588,14 +671,29 @@ export function checkSingleClaim(
             evidenceSha256: snap.coinDetails.sha256,
           };
         }
-        const ok = Math.abs(Math.abs(obs) - Math.abs(claim.value)) <= 5.0;
+        const drawObs = Math.abs(obs);
+        const drawClaim = Math.abs(claim.value);
+        const mode = claim.comparator || "eq";
+        const tol = 5.0;
+        const ok =
+          mode === "gte" || mode === "gt"
+            ? drawObs >= drawClaim - tol
+            : mode === "lte" || mode === "lt"
+              ? drawObs <= drawClaim + tol
+              : Math.abs(drawObs - drawClaim) <= tol;
+        const reason =
+          mode === "eq"
+            ? ok
+              ? `Drawdown from CoinGecko ATH ($${md.ath?.usd}) now is ${drawObs.toFixed(2)}%, within 5pp of the claimed ${drawClaim}%.`
+              : `Drawdown from CoinGecko ATH ($${md.ath?.usd}) now is ${drawObs.toFixed(2)}%, ${drawObs > drawClaim ? "above" : "below"} the claimed ${drawClaim}%.`
+            : numericReason(`Drawdown from CoinGecko ATH ($${md.ath?.usd}) now`, drawObs, drawClaim, mode, ok, (n) => `${n.toFixed(2)}%`, "5pp");
         return {
           claim,
           verdict: ok ? "TRUE" : "FALSE",
-          claimedDisplay: `${claim.value}% from ATH`,
+          claimedDisplay: `${comparatorSymbol(mode)} ${claim.value}% from ATH`,
           observedDisplay: `${obs.toFixed(2)}% from ATH ($${md.ath?.usd})`,
           observedValue: Number(obs.toFixed(2)),
-          reason: `CoinGecko ATH is $${md.ath?.usd} (${obs.toFixed(2)}% change now).`,
+          reason,
           sourceUrl: snap.coinDetails.url,
           fetchedAt: snap.coinDetails.fetchedAt,
           evidenceSha256: snap.coinDetails.sha256,
@@ -615,14 +713,14 @@ export function checkSingleClaim(
           evidenceSha256: snap.coinDetails.sha256,
         };
       }
-      const ok = compareNumeric(claim.value, athUsd, "eq", CHECKER_TOLERANCES.numericRelative);
+      const ok = compareNumeric(claim.value, athUsd, claim.comparator, CHECKER_TOLERANCES.numericRelative);
       return {
         claim,
         verdict: ok ? "TRUE" : "FALSE",
-        claimedDisplay: formatUsd(claim.value),
+        claimedDisplay: `${claim.comparator && claim.comparator !== "eq" ? `${comparatorSymbol(claim.comparator)} ` : ""}${formatUsd(claim.value)}`,
         observedDisplay: formatUsd(athUsd),
         observedValue: athUsd,
-        reason: `CoinGecko ATH is ${formatUsd(athUsd)} now.`,
+        reason: numericReason("CoinGecko ATH now", athUsd, claim.value, claim.comparator, ok, formatUsd),
         sourceUrl: snap.coinDetails.url,
         fetchedAt: snap.coinDetails.fetchedAt,
         evidenceSha256: snap.coinDetails.sha256,
@@ -666,7 +764,7 @@ export function checkSingleClaim(
         claimedDisplay: claim.rawText,
         observedDisplay: "Not exposed by CoinGecko",
         observedValue: null,
-        reason: "CoinGecko API does not expose LP lock or burn status for Solana pools.",
+        reason: "CoinGecko API does not expose LP lock or burn status for Solana pools now.",
         ...baseMeta,
       };
     }

@@ -11,6 +11,43 @@ export function numbersInText(text: string): number[] {
   return out;
 }
 
+export function isDirectionConsistent(sentence: string, verdict: ClaimVerdict): boolean {
+  const s = sentence.toLowerCase();
+  const r = verdict.reason.toLowerCase();
+
+  // Reject vague "within" / "matches" wording when the reason establishes an above/below/shortfall direction or mismatch
+  const reasonIsBelow = r.includes(", below ") || r.includes("not found") || r.includes("not in ");
+  const reasonIsAbove = r.includes(", above ");
+  const reasonHasWithin = r.includes("within ");
+  if ((reasonIsBelow || reasonIsAbove) && !reasonHasWithin && /\b(within|matches)\b/i.test(s)) {
+    return false;
+  }
+  if (reasonIsBelow && !reasonIsAbove && /\b(above|higher than|exceeds|exceeding|at least|older than)\b/i.test(s)) {
+    return false;
+  }
+  if (reasonIsAbove && !reasonIsBelow && /\b(below|under|lower than|less than|younger than)\b/i.test(s)) {
+    return false;
+  }
+  if (reasonHasWithin && /\b(more than|away from)\b/i.test(s)) {
+    return false;
+  }
+
+  // Authority & boolean state consistency
+  if (r.includes("is renounced") && !r.includes("not renounced") && /\bis active\b/i.test(s)) {
+    return false;
+  }
+  if (r.includes("is active") && !r.includes("not active") && /\bis renounced\b/i.test(s)) {
+    return false;
+  }
+  if (verdict.verdict === "FALSE" && /\b(appears in|was found on|matches|accurate)\b/i.test(s)) {
+    return false;
+  }
+  if (verdict.verdict === "TRUE" && /\b(not found|was not found|is not in)\b/i.test(s)) {
+    return false;
+  }
+  return true;
+}
+
 export function isSentenceGrounded(sentence: string, verdict: ClaimVerdict): boolean {
   const allowedPool = [
     ...numbersInText(verdict.claimedDisplay),
@@ -19,9 +56,10 @@ export function isSentenceGrounded(sentence: string, verdict: ClaimVerdict): boo
     ...(typeof verdict.observedValue === "number" ? [verdict.observedValue] : []),
   ];
   const nums = numbersInText(sentence);
-  return nums.every((n) =>
+  const numbersOk = nums.every((n) =>
     allowedPool.some((ref) => Math.abs(n - ref) <= Math.max(1e-6, Math.abs(ref) * 0.015))
   );
+  return numbersOk && isDirectionConsistent(sentence, verdict);
 }
 
 export function buildTemplateSentence(verdict: ClaimVerdict): string {

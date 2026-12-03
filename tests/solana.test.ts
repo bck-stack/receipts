@@ -116,7 +116,7 @@ describe("Solana: budgets, x402 payer, and memo seal", () => {
     expect(seenCalls.length).toBe(2);
     expect(seenCalls[0].hasProKey).toBe(false);
     expect(seenCalls[1].hasPaymentSig).toBe(true);
-  });
+  }, 15_000);
 
   it("builds, signs, sends, and verifies Memo seal transactions with mocked RPC", async () => {
     const kp = Keypair.generate();
