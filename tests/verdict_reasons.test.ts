@@ -235,21 +235,21 @@ describe("All 17 claim type reasons, comparators, periods, and LLM direction gua
   it("9. mint_authority — TRUE/FALSE", () => {
     const ok = checkSingleClaim(claim({ type: "mint_authority", value: 0 }), snap, NOW_MS);
     expect(ok.verdict).toBe("TRUE");
-    expect(ok.reason).toBe("Mint authority is renounced now (no), as claimed.");
+    expect(ok.reason).toBe("Nobody can mint new tokens any more (mint authority renounced), as claimed.");
 
     const fail = checkSingleClaim(claim({ type: "mint_authority", value: 1 }), snap, NOW_MS);
     expect(fail.verdict).toBe("FALSE");
-    expect(fail.reason).toBe("Mint authority is renounced now (no), not active as claimed.");
+    expect(fail.reason).toBe("Nobody can mint new tokens any more (mint authority renounced); the post said it is active.");
   });
 
   it("10. freeze_authority — TRUE/FALSE", () => {
     const ok = checkSingleClaim(claim({ type: "freeze_authority", value: 1 }), snap, NOW_MS);
     expect(ok.verdict).toBe("TRUE");
-    expect(ok.reason).toBe("Freeze authority is active now (yes), as claimed.");
+    expect(ok.reason).toBe("The team can still freeze wallets (freeze authority active), as claimed.");
 
     const fail = checkSingleClaim(claim({ type: "freeze_authority", value: 0 }), snap, NOW_MS);
     expect(fail.verdict).toBe("FALSE");
-    expect(fail.reason).toBe("Freeze authority is active now (yes), not renounced as claimed.");
+    expect(fail.reason).toBe("The team can still freeze wallets (freeze authority active); the post said it is renounced.");
   });
 
   it("11. token_age — TRUE/FALSE across gte, lte, eq", () => {
@@ -370,6 +370,6 @@ describe("All 17 claim type reasons, comparators, periods, and LLM direction gua
           { status: 200 }
         ),
     });
-    expect(badActive).toBe("Mint authority is renounced now (no), as claimed.");
+    expect(badActive).toBe("Nobody can mint new tokens any more (mint authority renounced), as claimed.");
   });
 });

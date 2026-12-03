@@ -465,9 +465,9 @@ export function checkSingleClaim(
           claim,
           verdict: "UNVERIFIABLE",
           claimedDisplay: claim.rawText,
-          observedDisplay: "mint_authority: null",
+          observedDisplay: "No record",
           observedValue: null,
-          reason: "mint_authority field is null in CoinGecko token info.",
+          reason: "CoinGecko has no mint authority record for this token, so this cannot be checked.",
           sourceUrl: src.url,
           fetchedAt: src.fetchedAt,
           evidenceSha256: src.sha256,
@@ -480,11 +480,11 @@ export function checkSingleClaim(
         claim,
         verdict: ok ? "TRUE" : "FALSE",
         claimedDisplay: expectedActive ? "active" : "renounced",
-        observedDisplay: `mint_authority: ${rawAuth}`,
+        observedDisplay: isActive ? "Active" : "Renounced",
         observedValue: rawAuth,
-        reason: ok
-          ? `Mint authority is ${isActive ? "active" : "renounced"} now (${rawAuth}), as claimed.`
-          : `Mint authority is ${isActive ? "active" : "renounced"} now (${rawAuth}), not ${expectedActive ? "active" : "renounced"} as claimed.`,
+        reason: `${isActive ? "The team can still mint new tokens" : "Nobody can mint new tokens any more"} (mint authority ${isActive ? "active" : "renounced"})${
+          ok ? ", as claimed." : `; the post said it is ${expectedActive ? "active" : "renounced"}.`
+        }`,
         sourceUrl: src.url,
         fetchedAt: src.fetchedAt,
         evidenceSha256: src.sha256,
@@ -499,9 +499,9 @@ export function checkSingleClaim(
           claim,
           verdict: "UNVERIFIABLE",
           claimedDisplay: claim.rawText,
-          observedDisplay: "freeze_authority: null",
+          observedDisplay: "No record",
           observedValue: null,
-          reason: "freeze_authority field is null in CoinGecko token info.",
+          reason: "CoinGecko has no freeze authority record for this token, so this cannot be checked.",
           sourceUrl: src.url,
           fetchedAt: src.fetchedAt,
           evidenceSha256: src.sha256,
@@ -514,11 +514,11 @@ export function checkSingleClaim(
         claim,
         verdict: ok ? "TRUE" : "FALSE",
         claimedDisplay: expectedActive ? "active" : "renounced",
-        observedDisplay: `freeze_authority: ${rawAuth}`,
+        observedDisplay: isActive ? "Active" : "Renounced",
         observedValue: rawAuth,
-        reason: ok
-          ? `Freeze authority is ${isActive ? "active" : "renounced"} now (${rawAuth}), as claimed.`
-          : `Freeze authority is ${isActive ? "active" : "renounced"} now (${rawAuth}), not ${expectedActive ? "active" : "renounced"} as claimed.`,
+        reason: `${isActive ? "The team can still freeze wallets" : "Nobody can freeze wallets any more"} (freeze authority ${isActive ? "active" : "renounced"})${
+          ok ? ", as claimed." : `; the post said it is ${expectedActive ? "active" : "renounced"}.`
+        }`,
         sourceUrl: src.url,
         fetchedAt: src.fetchedAt,
         evidenceSha256: src.sha256,
