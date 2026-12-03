@@ -53,3 +53,7 @@ npm run verify -- https://receipts-check.vercel.app/r/rcpt_8458cfb732
 ```
 
 One earlier attempt the same evening paid for the pool search (0.005 USDC) and then waited forever on the next paid response. That run found two faults, both fixed with tests in `tests/coingecko.test.ts`: the paid request had no timeout, and a failed paid request was retried, which can pay twice. A paid request now times out after 30 s and is never retried. Total spent on the mainnet run: 0.02 USDC.
+
+## Public checks on mainnet (from 3 Dec 2026, 22:2x UTC)
+
+The live site now spends from the agent wallet for real visitors, under daily caps ($0.10 of x402 data and 40 mainnet seals per UTC day, `tests/public_spend_caps.test.ts`). First public check after the switch: <https://receipts-check.vercel.app/r/rcpt_18dccade69> ($BONK), two x402 payments ([`3Un5NQdY…`](https://solscan.io/tx/3Un5NQdYMZiXbKBTBc3LFfvFjy9tQ7NmijAUzcx5YPZQM4dNqeNtgQmuybiNmTvJbwPT4KAsHJGLqTvSWsZCYDfp), [`4h5KE5Yc…`](https://solscan.io/tx/4h5KE5YcMczhhgAvWh6xijsMx3BWY8wwtWWw4FZZC2XyqZyqTW8Js1iB9h6cikEyBXP6WRsBbs5tCoJgd91ZouaA)) and a mainnet seal ([`39UvhZ8Y…`](https://solscan.io/tx/39UvhZ8Y8gVVdF6Fohfq7X7yS74KvZtQSb9hy1Uo4uJ1K99KhXf26hWayird8c4SUWzKrP429yLuzJ9jGjhLZfaE)); `npm run verify` reports `matched`.

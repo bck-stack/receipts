@@ -18,3 +18,16 @@ describe("Node request bridge", () => {
     expect(none.headers.get("cf-connecting-ip")).toBeNull();
   });
 });
+
+describe("Vercel environment", () => {
+  it("passes every setting the Worker reads through to the Vercel function", async () => {
+    const fs = await import("node:fs");
+    const index = fs.readFileSync("src/index.ts", "utf8");
+    const entry = fs.readFileSync("vercel/entry.ts", "utf8");
+    const envBlock = index.slice(index.indexOf("export interface Env {"), index.indexOf("}", index.indexOf("export interface Env {")));
+    const settings = [...envBlock.matchAll(/^\s{2}([A-Z][A-Z0-9_]+)\?:\s*string;/gm)].map((m) => m[1]);
+    expect(settings.length).toBeGreaterThan(10);
+    const missing = settings.filter((name) => !entry.includes(`${name}: e.${name}`));
+    expect(missing).toEqual([]);
+  });
+});

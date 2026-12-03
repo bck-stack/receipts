@@ -96,10 +96,13 @@ export class CoinGeckoClient {
     this.x402Handler = options.x402Handler;
   }
 
+  /** Set after a payment fails, so the rest of the check uses the API key instead of paying. */
+  private x402Stopped = false;
+
   private resolveUrlAndHeaders(
     v3Path: string
   ): { url: string; headers: Record<string, string>; effectiveMode: CoinGeckoMode } {
-    if ((this.mode === "x402" || this.x402Enabled) && isX402SupportedPath(v3Path)) {
+    if ((this.mode === "x402" || this.x402Enabled) && !this.x402Stopped && isX402SupportedPath(v3Path)) {
       // Never send API keys on x402 calls
       return {
         url: `https://pro-api.coingecko.com/api/v3/x402${v3Path}`,
@@ -136,7 +139,28 @@ export class CoinGeckoClient {
   }
 
   async request<T>(v3Path: string): Promise<FetchedEvidence<T>> {
-    const { url, headers, effectiveMode } = this.resolveUrlAndHeaders(v3Path);
+    const target = this.resolveUrlAndHeaders(v3Path);
+    if (target.effectiveMode !== "x402" || !this.apiKey) {
+      return this.requestFrom<T>(target);
+    }
+    try {
+      return await this.requestFrom<T>(target);
+    } catch (err) {
+      if (!(err instanceof X402PaymentError || err instanceof BudgetExceededError)) throw err;
+      // The wallet could not pay (empty, over budget, or the paid request failed): the check
+      // still finishes with the API key, and no further payment is tried by this client.
+      captureError(err, "coingecko/client.ts:x402-fallback", "warning");
+      this.x402Stopped = true;
+      return this.requestFrom<T>(this.resolveUrlAndHeaders(v3Path));
+    }
+  }
+
+  private async requestFrom<T>(target: {
+    url: string;
+    headers: Record<string, string>;
+    effectiveMode: CoinGeckoMode;
+  }): Promise<FetchedEvidence<T>> {
+    const { url, headers, effectiveMode } = target;
     let lastError: Error | null = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {

@@ -8,6 +8,7 @@ import { evaluateAllClaims } from "./checker/verdict.js";
 import { extractClaims } from "./claims/extractor.js";
 import { CoinGeckoClient, type X402PaymentHandler } from "./coingecko/client.js";
 import type { CoinGeckoMode } from "./coingecko/types.js";
+import { DailyAllowance } from "./solana/allowance.js";
 import { BudgetExceededError, X402BudgetTracker } from "./solana/budget.js";
 import { sealEvidenceBundleOnSolana, verifyMemoOnChain, type MemoCheckStatus } from "./solana/memo.js";
 import { detectSolanaNetwork, loadSolanaKeypair } from "./solana/wallet.js";
@@ -40,6 +41,10 @@ export interface Env {
   SOLANA_WALLET_SECRET?: string;
   X402_PER_CHECK_BUDGET_USD?: string;
   X402_DAILY_BUDGET_USD?: string;
+  /** USDC per UTC day that public checks may spend on x402 data; 0 or unset keeps them on the API key. */
+  PUBLIC_X402_DAILY_USD?: string;
+  /** Public receipts sealed on mainnet per UTC day (needs SOLANA_MAINNET_RPC_URL); the rest seal on SOLANA_RPC_URL. */
+  PUBLIC_MAINNET_SEALS_PER_DAY?: string;
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
   TELEGRAM_ADMIN_IDS?: string;
@@ -105,6 +110,23 @@ async function sealIfConfigured(
   if (deps.sealBundleFn) return deps.sealBundleFn(bundle, env);
   const keypair = loadSolanaKeypair(env.SOLANA_WALLET_SECRET);
   if (!keypair) return bundle;
+  const mainnetSeals = mainnetSealAllowance(env);
+  if (mainnetSeals && env.SOLANA_MAINNET_RPC_URL) {
+    try {
+      if (await mainnetSeals.canSpend(1)) {
+        const sealed = await sealEvidenceBundleOnSolana({
+          bundle,
+          payer: keypair,
+          rpcUrl: env.SOLANA_MAINNET_RPC_URL,
+        });
+        await mainnetSeals.record(1);
+        return sealed;
+      }
+    } catch (sealErr) {
+      // Out of SOL or RPC trouble: the receipt is still sealed, on the fallback network below.
+      captureError(sealErr, `${where}:mainnet`, "warning");
+    }
+  }
   try {
     return await sealEvidenceBundleOnSolana({
       bundle,
@@ -116,6 +138,76 @@ async function sealIfConfigured(
     console.warn("Solana seal failed:", sealErr instanceof Error ? sealErr.message : String(sealErr));
     return bundle;
   }
+}
+
+function mainnetSealAllowance(env: Env): DailyAllowance | null {
+  const perDay = Number(env.PUBLIC_MAINNET_SEALS_PER_DAY || "0");
+  if (!(perDay > 0) || !env.RECEIPTS_KV) return null;
+  return new DailyAllowance(env.RECEIPTS_KV, "mainnet-seals", perDay);
+}
+
+/**
+ * Builds the CoinGecko client for one check. Public checks pay with x402 only while today's
+ * USDC allowance has room for a whole check; otherwise, and whenever a payment fails, the
+ * check uses the API key. `settle` records every payment the check signed, even when the
+ * check itself fails afterwards, so the allowance never undercounts.
+ */
+async function prepareCoinGecko(
+  env: Env,
+  deps: AppDependencies
+): Promise<{ client: CoinGeckoClient; settle: () => Promise<void> }> {
+  const keypair = loadSolanaKeypair(env.SOLANA_WALLET_SECRET);
+  const perCheckUsd = Number(env.X402_PER_CHECK_BUDGET_USD || "0.05");
+  let x402Enabled = resolveMode(env) === "x402" || env.X402_ENABLED === "true";
+  let allowance: DailyAllowance | null = null;
+  const publicDailyUsd = Number(env.PUBLIC_X402_DAILY_USD || "0");
+  if (!x402Enabled && publicDailyUsd > 0 && env.RECEIPTS_KV && (keypair || deps.x402Handler)) {
+    allowance = new DailyAllowance(env.RECEIPTS_KV, "x402-usd", publicDailyUsd);
+    try {
+      x402Enabled = await allowance.canSpend(perCheckUsd);
+    } catch (caught) {
+      captureError(caught, "index.ts:x402-allowance", "warning");
+      x402Enabled = false;
+    }
+  }
+  const budget = new X402BudgetTracker({
+    perCheckUsd,
+    dailyUsd: Number(env.X402_DAILY_BUDGET_USD || "1.0"),
+  });
+  const signedUsd = { value: 0 };
+  let x402Handler: X402PaymentHandler | undefined;
+  if (deps.x402Handler) {
+    const injected = deps.x402Handler;
+    x402Handler = {
+      async payAndRetry(params) {
+        const out = await injected.payAndRetry(params);
+        signedUsd.value += out.paidUsd;
+        return out;
+      },
+    };
+  } else if (keypair && x402Enabled) {
+    x402Handler = createSolanaX402Handler({ keypair, budget, checkSpentUsdRef: signedUsd });
+  }
+  const client = new CoinGeckoClient({
+    mode: resolveMode(env),
+    x402Enabled,
+    apiKey: env.COINGECKO_API_KEY,
+    fetchFn: deps.fetchFn,
+    x402Handler,
+  });
+  return {
+    client,
+    async settle() {
+      const spent = signedUsd.value;
+      signedUsd.value = 0;
+      if (!allowance || !(spent > 0)) return;
+      try {
+        await allowance.record(spent);
+      } catch (caught) {
+        captureError(caught, "index.ts:x402-allowance-record", "warning");
+      }
+    },
+  };
 }
 
 export function createAppHandler(deps: AppDependencies = {}) {
@@ -163,6 +255,7 @@ export function createAppHandler(deps: AppDependencies = {}) {
         async start(controller) {
           const emit = (obj: unknown) =>
             controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
+          let coingecko: Awaited<ReturnType<typeof prepareCoinGecko>> | null = null;
           try {
             const extracted = await extractClaims(postText, {
               openRouterApiKey: env.OPENROUTER_API_KEY,
@@ -174,29 +267,9 @@ export function createAppHandler(deps: AppDependencies = {}) {
               message: `Found ${extracted.claims.length} claims${extracted.tokenQuery.ticker ? ` for $${extracted.tokenQuery.ticker}` : ""}.`,
             });
 
-            const keypair = loadSolanaKeypair(env.SOLANA_WALLET_SECRET);
-            const budget = new X402BudgetTracker({
-              perCheckUsd: Number(env.X402_PER_CHECK_BUDGET_USD || "0.05"),
-              dailyUsd: Number(env.X402_DAILY_BUDGET_USD || "1.0"),
-            });
-            const x402Enabled = resolveMode(env) === "x402" || env.X402_ENABLED === "true";
-            let x402Handler = deps.x402Handler;
-            if (!x402Handler && keypair && x402Enabled) {
-              x402Handler = createSolanaX402Handler({
-                keypair,
-                budget,
-              });
-            }
-
-            const cgClient = new CoinGeckoClient({
-              mode: resolveMode(env),
-              x402Enabled,
-              apiKey: env.COINGECKO_API_KEY,
-              fetchFn: deps.fetchFn,
-              x402Handler,
-            });
+            coingecko = await prepareCoinGecko(env, deps);
             emit({ step: "fetching", message: "Checking CoinGecko pools, holders, and security info..." });
-            const snapshot = await resolveTokenEvidence(cgClient, extracted.tokenQuery, {
+            const snapshot = await resolveTokenEvidence(coingecko.client, extracted.tokenQuery, {
               includeTrending: extracted.claims.some((c) => c.type === "trending"),
             });
             const verdicts = evaluateAllClaims(extracted.claims, snapshot);
@@ -224,6 +297,7 @@ export function createAppHandler(deps: AppDependencies = {}) {
               error: err instanceof Error ? err.message : "Unable to check post right now.",
             });
           } finally {
+            await coingecko?.settle();
             controller.close();
           }
         },
@@ -238,6 +312,7 @@ export function createAppHandler(deps: AppDependencies = {}) {
       if (await isOverCheckLimit(request, env)) {
         return Response.json({ error: CHECK_RATE_LIMIT_MESSAGE }, { status: 429 });
       }
+      let coingecko: Awaited<ReturnType<typeof prepareCoinGecko>> | null = null;
       try {
         const body = (await request.json()) as { post?: string };
         const postText = String(body?.post || "").trim();
@@ -251,31 +326,10 @@ export function createAppHandler(deps: AppDependencies = {}) {
           fetchFn: deps.fetchFn,
         });
 
-        const keypair = loadSolanaKeypair(env.SOLANA_WALLET_SECRET);
-        const budget = new X402BudgetTracker({
-          perCheckUsd: Number(env.X402_PER_CHECK_BUDGET_USD || "0.05"),
-          dailyUsd: Number(env.X402_DAILY_BUDGET_USD || "1.0"),
-        });
-
-        const x402Enabled = resolveMode(env) === "x402" || env.X402_ENABLED === "true";
-        let x402Handler = deps.x402Handler;
-        if (!x402Handler && keypair && x402Enabled) {
-          x402Handler = createSolanaX402Handler({
-            keypair,
-            budget,
-          });
-        }
-
-        const cgClient = new CoinGeckoClient({
-          mode: resolveMode(env),
-          x402Enabled,
-          apiKey: env.COINGECKO_API_KEY,
-          fetchFn: deps.fetchFn,
-          x402Handler,
-        });
+        coingecko = await prepareCoinGecko(env, deps);
 
         const includeTrending = extracted.claims.some((c) => c.type === "trending");
-        const snapshot = await resolveTokenEvidence(cgClient, extracted.tokenQuery, {
+        const snapshot = await resolveTokenEvidence(coingecko.client, extracted.tokenQuery, {
           includeTrending,
         });
         const verdicts = evaluateAllClaims(extracted.claims, snapshot);
@@ -308,6 +362,8 @@ export function createAppHandler(deps: AppDependencies = {}) {
           { error: err instanceof Error ? err.message : "Unable to check post right now." },
           { status: 500 }
         );
+      } finally {
+        await coingecko?.settle();
       }
     }
 
