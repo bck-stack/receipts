@@ -153,3 +153,46 @@ describe("CLI verifier reads the seal straight from Solana", () => {
     expect(seen[0]).toBe("https://api.mainnet-beta.solana.com");
   });
 });
+
+describe("Seal network comes from the RPC's genesis hash, not from the URL text", () => {
+  it("labels a devnet RPC devnet even when its URL does not say so", async () => {
+    const { sealEvidenceBundleOnSolana } = await import("../src/solana/memo.js");
+    const { buildEvidenceBundle } = await import("../src/bundle/canonical.js");
+    const { Keypair } = await import("@solana/web3.js");
+    const bundle = await buildEvidenceBundle({
+      id: "rcpt_net1",
+      inputPost: "$JUP",
+      snapshot: {
+        address: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+        symbol: "JUP",
+        name: "Jupiter",
+        coingeckoCoinId: null,
+        resolutionNote: null,
+        evidenceList: [],
+        totalPaidUsd: 0,
+        paymentTxs: [],
+      } as never,
+      verdicts: [],
+    });
+    const rpcClient = (genesis: string | Error) => ({
+      getGenesisHash: async () => {
+        if (genesis instanceof Error) throw genesis;
+        return genesis;
+      },
+      getLatestBlockhash: async () => ({ blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 1 }),
+      sendRawTransaction: async () => "5sig",
+    });
+    const payer = Keypair.generate();
+
+    const dev = await sealEvidenceBundleOnSolana({ bundle, payer, rpcUrl: "https://my-private-rpc.example", rpcClient: rpcClient("EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG") });
+    expect(dev.seal.network).toBe("devnet");
+    expect(dev.seal.explorerUrl).toContain("?cluster=devnet");
+
+    const main = await sealEvidenceBundleOnSolana({ bundle, payer, rpcUrl: "https://my-private-rpc.example", rpcClient: rpcClient("5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d") });
+    expect(main.seal.network).toBe("mainnet-beta");
+    expect(main.seal.explorerUrl).not.toContain("cluster=");
+
+    const fallback = await sealEvidenceBundleOnSolana({ bundle, payer, rpcUrl: "https://api.devnet.solana.com", rpcClient: rpcClient(new Error("down")) });
+    expect(fallback.seal.network).toBe("devnet");
+  });
+});

@@ -25,15 +25,45 @@ export interface MemoRpcClient {
   getLatestBlockhash(): Promise<{ blockhash: string; lastValidBlockHeight: number }>;
   sendRawTransaction(rawTx: Uint8Array): Promise<string>;
   simulateRawTransaction?(rawTx: Uint8Array): Promise<MemoSimulationResult>;
+  getGenesisHash?(): Promise<string>;
 }
 
 const RPC_HEADERS = {
   "Content-Type": "application/json",
 };
 
+/** Genesis hashes identify the cluster for certain; RPC URLs do not always say "devnet". */
+export const GENESIS_HASHES: Record<string, "devnet" | "mainnet-beta"> = {
+  "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d": "mainnet-beta",
+  EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG: "devnet",
+};
+
+/** Ask the RPC which cluster it serves; fall back to the URL only if it cannot answer. */
+export async function resolveSealNetwork(rpcUrl: string, rpc: MemoRpcClient): Promise<"devnet" | "mainnet-beta"> {
+  if (rpc.getGenesisHash) {
+    try {
+      const known = GENESIS_HASHES[await rpc.getGenesisHash()];
+      if (known) return known;
+    } catch (caught) {
+      captureError(caught, "solana/memo.ts:genesis", "warning");
+    }
+  }
+  return detectSolanaNetwork(rpcUrl);
+}
+
 export function createConnectionMemoRpc(rpcUrl: string, fetchFn?: typeof fetch): MemoRpcClient {
   const f = fetchFn ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
   return {
+    async getGenesisHash() {
+      const res = await f(rpcUrl, {
+        method: "POST",
+        headers: RPC_HEADERS,
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getGenesisHash", params: [] }),
+      });
+      const json = (await res.json()) as { result?: string; error?: { message?: string } };
+      if (!json.result) throw new Error(`getGenesisHash failed: ${json.error?.message || res.status}`);
+      return json.result;
+    },
     async getLatestBlockhash() {
       const res = await f(rpcUrl, {
         method: "POST",
@@ -126,8 +156,8 @@ export async function sealEvidenceBundleOnSolana(params: {
   rpcUrl: string;
   rpcClient?: MemoRpcClient;
 }): Promise<EvidenceBundle> {
-  const network = detectSolanaNetwork(params.rpcUrl);
   const rpc = params.rpcClient || createConnectionMemoRpc(params.rpcUrl);
+  const network = await resolveSealNetwork(params.rpcUrl, rpc);
   const { blockhash } = await rpc.getLatestBlockhash();
   const tx = buildSealMemoTransaction({
     payer: params.payer,
