@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/cloudflare";
 import { buildEvidenceBundle, computeBundleSha256, type EvidenceBundle } from "./bundle/canonical.js";
 import { buildWeeklyReport } from "./bundle/report.js";
 import { KvBundleStore, MemoryBundleStore, type BundleStore } from "./bundle/store.js";
@@ -21,8 +22,11 @@ import {
   renderVerifyPage,
   renderWeeklyReportPage,
 } from "./web/ui.js";
+import { captureError, reportResponse, sentryOptions } from "./observability.js";
 
 export interface Env {
+  SENTRY_DSN?: string;
+  SENTRY_ENVIRONMENT?: string;
   RECEIPTS_KV?: KVNamespace;
   COINGECKO_API_KEY?: string;
   COINGECKO_API_MODE?: string;
@@ -96,7 +100,8 @@ export function createAppHandler(deps: AppDependencies = {}) {
       try {
         const body = (await request.json()) as { post?: string };
         postText = String(body?.post || "").trim();
-      } catch {
+      } catch (caught) {
+        captureError(caught, "index.ts:99", "warning");
         return Response.json({ error: "Invalid JSON body." }, { status: 400 });
       }
       if (!postText) {
@@ -166,12 +171,14 @@ export function createAppHandler(deps: AppDependencies = {}) {
               try {
                 bundle = await sealEvidenceBundleOnSolana({ bundle, payer: keypair, rpcUrl });
               } catch (sealErr) {
+                captureError(sealErr, "index.ts:168", "warning");
                 console.warn("Solana seal failed:", sealErr instanceof Error ? sealErr.message : String(sealErr));
               }
             }
             await store.put(bundle);
             emit({ step: "done", bundle });
           } catch (err) {
+            captureError(err, "index.ts:174", "warning");
             emit({
               step: "error",
               error: err instanceof Error ? err.message : "Unable to check post right now.",
@@ -254,12 +261,14 @@ export function createAppHandler(deps: AppDependencies = {}) {
               rpcUrl,
             });
           } catch (sealErr) {
+            captureError(sealErr, "index.ts:256", "warning");
             console.warn("Solana seal failed:", sealErr instanceof Error ? sealErr.message : String(sealErr));
           }
         }
         await store.put(bundle);
         return Response.json(bundle, { status: 200 });
       } catch (err) {
+        captureError(err, "index.ts:262", "warning");
         if (err instanceof BudgetExceededError) {
           return Response.json({ error: err.message, code: "BUDGET_EXCEEDED" }, { status: 402 });
         }
@@ -429,8 +438,8 @@ export function handleRequest(request: Request, env: Env): Promise<Response> {
   return defaultHandler(request, env);
 }
 
-export default {
-  fetch(request: Request, env: Env): Promise<Response> {
-    return handleRequest(request, env);
+export default Sentry.withSentry((env: Env) => sentryOptions(env, "receipts@0.1.0"), {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    return reportResponse(request, await handleRequest(request, env));
   },
-};
+} satisfies ExportedHandler<Env>);

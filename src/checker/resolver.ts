@@ -8,6 +8,7 @@ import type {
   TokenInfoResponse,
   TopHoldersResponse,
 } from "../coingecko/types.js";
+import { captureError } from "../observability.js";
 
 export interface TokenEvidenceSnapshot {
   address: string;
@@ -39,7 +40,8 @@ async function safeFetch<T>(
 ): Promise<FetchedEvidence<T> | null> {
   try {
     return await fn();
-  } catch {
+  } catch (caught) {
+    captureError(caught, "checker/resolver.ts:42", "warning");
     return null;
   }
 }
@@ -110,6 +112,7 @@ export async function resolveTokenEvidence(
   try {
     tokenData = await client.getTokenData(address, "solana");
   } catch (err) {
+    captureError(err, "checker/resolver.ts:112", "warning");
     const detail = err instanceof Error ? err.message : String(err);
     if (detail.includes("429")) {
       throw new TokenResolutionError("CoinGecko rate limit reached. Please retry in a few seconds.");

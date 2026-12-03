@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@resvg/resvg-wasm": "^2.6.2",
+    "@sentry/cloudflare": "^11.23.0",
     "@solana/kit": "^8.6.0",
     "@solana/web3.js": "^1.98.0",
     "@x402/core": "^2.33.0",

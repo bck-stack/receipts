@@ -1,4 +1,5 @@
 import type { ClaimVerdict } from "./verdict.js";
+import { captureError } from "../observability.js";
 
 const NUMBER_RE = /[-+]?\d[\d,]*(?:\.\d+)?/g;
 
@@ -113,7 +114,8 @@ export async function summarizeVerdict(
       return fallback;
     }
     return candidate;
-  } catch {
+  } catch (caught) {
+    captureError(caught, "checker/summarizer.ts:116", "warning");
     return fallback;
   }
 }

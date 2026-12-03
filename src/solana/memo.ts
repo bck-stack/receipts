@@ -7,6 +7,7 @@ import {
 } from "@solana/web3.js";
 import type { EvidenceBundle } from "../bundle/canonical.js";
 import { detectSolanaNetwork, explorerTxUrl } from "./wallet.js";
+import { captureError } from "../observability.js";
 
 export const MEMO_PROGRAM_ID = new PublicKey(
   "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"
@@ -217,7 +218,8 @@ export async function verifyMemoOnChain(params: {
       verified: Boolean(hit),
       onChainMemo: hit || null,
     };
-  } catch {
+  } catch (caught) {
+    captureError(caught, "solana/memo.ts:220", "warning");
     return { verified: false, onChainMemo: null };
   }
 }

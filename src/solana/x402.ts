@@ -5,6 +5,7 @@ import type { PaymentRequirements } from "@x402/core/types";
 import { registerExactSvmScheme } from "@x402/svm/exact/client";
 import type { X402PaymentHandler } from "../coingecko/client.js";
 import { X402BudgetTracker } from "./budget.js";
+import { captureError } from "../observability.js";
 
 export interface X402PayerOptions {
   keypair: Keypair;
@@ -54,7 +55,8 @@ export function createSolanaX402Handler(options: X402PayerOptions): X402PaymentH
       let challengeBody: unknown;
       try {
         challengeBody = JSON.parse(challengeText);
-      } catch {
+      } catch (caught) {
+        captureError(caught, "solana/x402.ts:57", "warning");
         challengeBody = undefined;
       }
 
@@ -103,7 +105,8 @@ export function createSolanaX402Handler(options: X402PayerOptions): X402PaymentH
         if (settle?.transaction) {
           paymentTx = settle.transaction;
         }
-      } catch {
+      } catch (caught) {
+        captureError(caught, "solana/x402.ts:106", "warning");
         // Fallback when mock server returns 200 without PAYMENT-RESPONSE settlement header
         const payloadObj = paymentPayload.payload as { transaction?: string } | undefined;
         if (payloadObj?.transaction) {

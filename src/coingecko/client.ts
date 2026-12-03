@@ -11,6 +11,7 @@ import type {
   TokenInfoResponse,
   TopHoldersResponse,
 } from "./types.js";
+import { captureError } from "../observability.js";
 
 export interface X402PaymentHandler {
   payAndRetry(params: {
@@ -194,6 +195,7 @@ export class CoinGeckoClient {
           mode: effectiveMode,
         };
       } catch (err) {
+        captureError(err, "coingecko/client.ts:196", "warning");
         if (err instanceof CoinGeckoApiError && err.status < 500 && err.status !== 429) {
           throw err;
         }

@@ -5,6 +5,7 @@ import {
   type ExtractedClaim,
   type ExtractionResult,
 } from "./schema.js";
+import { captureError } from "../observability.js";
 
 export const DEFAULT_OPENROUTER_MODEL = "google/gemini-2.5-flash-lite";
 
@@ -485,7 +486,8 @@ export async function extractClaims(
       },
       claims: parsed.claims.length > 0 ? parsed.claims : fallback.claims,
     };
-  } catch {
+  } catch (caught) {
+    captureError(caught, "claims/extractor.ts:488", "warning");
     return fallback;
   }
 }
