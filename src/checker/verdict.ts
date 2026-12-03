@@ -80,6 +80,12 @@ const POOL_PERIOD_LABELS: Record<string, string> = {
   h24: "24h",
 };
 
+/** Model-written notes such as "team doxxed" are not shown as reasons; only full sentences are. */
+function isFullSentence(text: string | null | undefined): boolean {
+  const t = (text || "").trim();
+  return /^[A-Z].{20,}[.!]$/.test(t) && t.split(/\s+/).length >= 5;
+}
+
 function formatUsd(n: number): string {
   if (Math.abs(n) >= 1_000_000) return `$${(n / 1_000_000).toFixed(2)}M`;
   if (Math.abs(n) >= 1_000) return `$${(n / 1_000).toFixed(2)}k`;
@@ -111,7 +117,7 @@ export function checkSingleClaim(
       claimedDisplay: claim.rawText,
       observedDisplay: "Market data can't show who runs a project",
       observedValue: null,
-      reason: claim.unverifiableReason || "Market data can't show who runs a project.",
+      reason: isFullSentence(claim.unverifiableReason) ? claim.unverifiableReason!.trim() : "Market data can't show who runs a project.",
       ...baseMeta,
     };
   }

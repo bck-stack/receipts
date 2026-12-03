@@ -76,6 +76,18 @@ describe("Checker", () => {
     expect(byType.holders_count.reason).not.toContain("within 10%");
   });
 
+  it("shows a full sentence, not a model note, for claims market data cannot check", async () => {
+    const client = makeFixtureClient();
+    const extracted = extractClaimsDeterministic(`$JUP ${JUP}
+team is fully doxxed`);
+    const snap = await resolveTokenEvidence(client, extracted.tokenQuery, { includeTrending: true });
+    const [v] = evaluateAllClaims(
+      [{ type: "unverifiable", rawText: "team is fully doxxed", unverifiableReason: "team doxxed" } as never],
+      snap
+    );
+    expect(v.reason).toBe("Market data can't show who runs a project.");
+  });
+
   it("never runs the language model on claims market data cannot check", async () => {
     let called = false;
     const fetchFn = (async () => { called = true; throw new Error("should not be called"); }) as unknown as typeof fetch;
