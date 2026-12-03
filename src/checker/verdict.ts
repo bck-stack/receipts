@@ -34,6 +34,28 @@ function compareNumeric(
   return Math.abs(observed - claimed) / Math.abs(claimed) <= relTol;
 }
 
+function numericReason(
+  label: string,
+  observed: number,
+  claimed: number,
+  comparator: ExtractedClaim["comparator"],
+  ok: boolean,
+  fmt: (n: number) => string
+): string {
+  const mode = comparator || "eq";
+  const obs = fmt(observed);
+  const cl = fmt(claimed);
+  if (mode === "gte" || mode === "gt") {
+    if (!ok) return `${label} is ${obs}, below the claimed ${cl}.`;
+    return observed >= claimed ? `${label} is ${obs}, above the claimed ${cl}.` : `${label} is ${obs}, within 10% of the claimed ${cl}.`;
+  }
+  if (mode === "lte" || mode === "lt") {
+    if (!ok) return `${label} is ${obs}, above the claimed ${cl}.`;
+    return observed <= claimed ? `${label} is ${obs}, below the claimed ${cl}.` : `${label} is ${obs}, within 10% of the claimed ${cl}.`;
+  }
+  return ok ? `${label} is ${obs}, within 10% of the claimed ${cl}.` : `${label} is ${obs}, more than 10% away from the claimed ${cl}.`;
+}
+
 function formatUsd(n: number): string {
   if (Math.abs(n) >= 1_000_000) return `$${(n / 1_000_000).toFixed(2)}M`;
   if (Math.abs(n) >= 1_000) return `$${(n / 1_000).toFixed(2)}k`;
@@ -105,7 +127,7 @@ export function checkSingleClaim(
         claimedDisplay: formatUsd(claim.value),
         observedDisplay: formatUsd(obs),
         observedValue: obs,
-        reason: ok ? "Matches CoinGecko price now within 10% tolerance." : `Observed price now is ${formatUsd(obs)}.`,
+        reason: numericReason("Price now", obs, claim.value, claim.comparator, ok, formatUsd),
         ...baseMeta,
       };
     }
@@ -130,7 +152,7 @@ export function checkSingleClaim(
         claimedDisplay: formatUsd(claim.value),
         observedDisplay: formatUsd(obs),
         observedValue: obs,
-        reason: ok ? "Matches CoinGecko market cap now within 10%." : `Observed market cap now is ${formatUsd(obs)}.`,
+        reason: numericReason("Market cap now", obs, claim.value, claim.comparator, ok, formatUsd),
         ...baseMeta,
       };
     }
@@ -155,7 +177,7 @@ export function checkSingleClaim(
         claimedDisplay: formatUsd(claim.value),
         observedDisplay: formatUsd(obs),
         observedValue: obs,
-        reason: ok ? "Matches CoinGecko FDV now within 10%." : `Observed FDV now is ${formatUsd(obs)}.`,
+        reason: numericReason("FDV now", obs, claim.value, claim.comparator, ok, formatUsd),
         ...baseMeta,
       };
     }
@@ -180,7 +202,7 @@ export function checkSingleClaim(
         claimedDisplay: formatUsd(claim.value),
         observedDisplay: formatUsd(obs),
         observedValue: obs,
-        reason: ok ? "Matches CoinGecko pool reserves now within 10%." : `Observed liquidity now is ${formatUsd(obs)}.`,
+        reason: numericReason("Liquidity now", obs, claim.value, claim.comparator, ok, formatUsd),
         ...baseMeta,
       };
     }
@@ -205,7 +227,7 @@ export function checkSingleClaim(
         claimedDisplay: formatUsd(claim.value),
         observedDisplay: formatUsd(obs),
         observedValue: obs,
-        reason: ok ? "Matches 24h volume within 10%." : `Observed 24h volume is ${formatUsd(obs)}.`,
+        reason: numericReason("24h volume", obs, claim.value, claim.comparator, ok, formatUsd),
         ...baseMeta,
       };
     }
@@ -362,7 +384,7 @@ export function checkSingleClaim(
         claimedDisplay: `${claim.value.toLocaleString("en-US")} holders`,
         observedDisplay: `${obs.toLocaleString("en-US")} holders`,
         observedValue: obs,
-        reason: ok ? `Matches ${obs.toLocaleString("en-US")} holders now.` : `Observed ${obs.toLocaleString("en-US")} holders now.`,
+        reason: numericReason("Holder count now", obs, claim.value, claim.comparator, ok, (n) => n.toLocaleString("en-US")),
         sourceUrl: src.url,
         fetchedAt: src.fetchedAt,
         evidenceSha256: src.sha256,

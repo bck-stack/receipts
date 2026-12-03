@@ -72,6 +72,19 @@ describe("Checker", () => {
     expect(byType.price_change.reason).toContain("24h");
     expect(byType.liquidity_usd.reason).toContain("now");
     expect(byType.holders_count.reason).toContain("now");
+    expect(byType.holders_count.reason).toContain("above the claimed 500,000");
+    expect(byType.holders_count.reason).not.toContain("within 10%");
+  });
+
+  it("never runs the language model on claims market data cannot check", async () => {
+    let called = false;
+    const fetchFn = (async () => { called = true; throw new Error("should not be called"); }) as unknown as typeof fetch;
+    const sentence = await summarizeVerdict(
+      { claim: { type: "unverifiable" }, verdict: "UNVERIFIABLE", claimedDisplay: "team is fully doxxed", observedDisplay: "Market data can't show who runs a project", observedValue: null, reason: "Market data can't show who runs a project." } as never,
+      { openRouterApiKey: "test-key", fetchFn }
+    );
+    expect(called).toBe(false);
+    expect(sentence).toBe("Market data can't show who runs a project.");
   });
 
   it("handles MISLEADING period mismatch, null authorities on pump tokens, stale data, and missing tokens", async () => {
@@ -130,7 +143,7 @@ describe("Checker", () => {
           { status: 200 }
         ),
     });
-    expect(sentence).toContain("CoinGecko");
+    expect(sentence).toContain("within 10% of the claimed");
     expect(sentence).not.toContain("TRUE:");
     expect(sentence).not.toContain("999");
   });

@@ -34,6 +34,7 @@ export async function summarizeVerdict(
   options: { openRouterApiKey?: string; openRouterModel?: string; fetchFn?: typeof fetch } = {}
 ): Promise<string> {
   const fallback = buildTemplateSentence(verdict);
+  if (verdict.verdict === "UNVERIFIABLE") return fallback;
   const apiKey = (options.openRouterApiKey || "").trim();
   if (!apiKey) return fallback;
 

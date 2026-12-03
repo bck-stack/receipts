@@ -92,7 +92,8 @@ describe("Web UI", () => {
     expect(shareHtml).toContain("Copy link");
     expect(shareHtml).toContain("See the data");
     expect(shareHtml).toContain("Seal: pending — wallet not funded yet.");
-    expect(shareHtml).toContain("Data: CoinGecko API");
+    expect(shareHtml).toContain("Data by CoinGecko API");
+    expect(shareHtml).not.toContain("Data: CoinGecko API · Data by");
     expect(shareHtml).toContain("Data by CoinGecko API");
 
     // Strip head/script/style and split at #proof-section to verify NO SHA-256/mint/memo above Proof!

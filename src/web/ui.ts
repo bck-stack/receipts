@@ -70,6 +70,10 @@ function renderTallyPillsHtml(counts: {
     .join(" ");
 }
 
+function hasPaidData(bundle: EvidenceBundle): boolean {
+  return Boolean(bundle.costs && bundle.costs.dataCostUsd > 0);
+}
+
 function renderCostSummary(bundle: EvidenceBundle): string {
   const paidSources = (bundle.sources || []).filter((s) => (s.paidUsd || 0) > 0 || Boolean(s.paymentTx)).length;
   const count = paidSources || bundle.costs?.paymentTxs?.length || 0;
@@ -382,7 +386,7 @@ export function renderHomePage(): string {
         (cards || '<div class="card"><p>No verifiable claims found in that post.</p></div>') +
         '<div class="card">' +
           '<p class="sub" style="margin:0 0 8px;">' + sealHeadline + '</p>' +
-          '<details id="proof-section"><summary>Proof · ' + esc(costLine) + '</summary>' +
+          '<details id="proof-section"><summary>Proof' + ((b.costs && b.costs.dataCostUsd > 0) ? ' · ' + esc(costLine) : '') + '</summary>' +
             '<pre class="mono">Token address (mint): ' + esc(b.token.address) + '\\n' +
             'Bundle SHA-256: ' + esc(b.bundleSha256) + '\\n' +
             'Solana Memo (' + esc(b.seal.network) + '): ' + esc(b.seal.memo) + '\\n' +
@@ -557,7 +561,7 @@ export function renderSharePage(bundle: EvidenceBundle, origin: string): string 
         </div>
         <h1 class="hero-headline">${escapeHtml(headline)}</h1>
         <div style="margin-bottom:8px;">${renderTallyPillsHtml(counts)}</div>
-        <p class="sub">Checked ${escapeHtml(checkedUtc)} · ${escapeHtml(renderCostSummary(bundle))} · Data by CoinGecko API</p>
+        <p class="sub">Checked ${escapeHtml(checkedUtc)}${hasPaidData(bundle) ? ` · ${escapeHtml(renderCostSummary(bundle))}` : ""} · Data by CoinGecko API</p>
         ${bundle.token.resolutionNote ? `<p class="sub">${escapeHtml(bundle.token.resolutionNote)}</p>` : ""}
         <div class="actions">
           <a class="btn-link" href="${escapeHtml(xIntentUrl)}" target="_blank" rel="noreferrer">Share on X</a>
@@ -577,7 +581,7 @@ export function renderSharePage(bundle: EvidenceBundle, origin: string): string 
             : "Seal: pending — wallet not funded yet."
         }</p>
         <details id="proof-section">
-          <summary>Proof · ${escapeHtml(renderCostSummary(bundle))}</summary>
+          <summary>Proof${hasPaidData(bundle) ? ` · ${escapeHtml(renderCostSummary(bundle))}` : ""}</summary>
           <pre class="mono">Token mint address: ${escapeHtml(bundle.token.address)}
 Bundle SHA-256: ${escapeHtml(bundle.bundleSha256)}
 Solana Memo (${escapeHtml(bundle.seal.network)}): ${escapeHtml(bundle.seal.memo)}
@@ -732,7 +736,7 @@ export function renderRecentPage(bundles: EvidenceBundle[]): string {
         </div>
         <h2 style="font-size:1.12rem;margin:10px 0 6px;">${escapeHtml(headline)}</h2>
         <div style="margin-bottom:8px;">${renderTallyPillsHtml(counts)}</div>
-        <p class="sub" style="margin:0 0 10px;">${escapeHtml(costText)} · Data by CoinGecko API</p>
+        <p class="sub" style="margin:0 0 10px;">${hasPaidData(b) ? `${escapeHtml(costText)} · ` : ""}Data by CoinGecko API</p>
         <a class="btn-link secondary" href="/r/${encodeURIComponent(b.id)}">Open receipt</a>
       </article>`;
     })
