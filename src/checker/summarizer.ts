@@ -94,6 +94,8 @@ export async function summarizeVerdict(
 ): Promise<string> {
   const fallback = buildTemplateSentence(verdict);
   if (verdict.verdict === "UNVERIFIABLE") return fallback;
+  // Yes/no claims (listings, authorities, trending) already have a plain deterministic sentence.
+  if (numbersInText(verdict.claimedDisplay).length === 0) return fallback;
   const apiKey = (options.openRouterApiKey || "").trim();
   if (!apiKey) return fallback;
 

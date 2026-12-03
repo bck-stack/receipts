@@ -647,8 +647,8 @@ export function checkSingleClaim(
         observedDisplay: matched ? `Found on ${claim.targetName}` : `Not found in ${tickers.length} CoinGecko tickers`,
         observedValue: matched,
         reason: matched
-          ? `Active ticker found on ${claim.targetName} in CoinGecko now.`
-          : `${claim.targetName} was not found among ${tickers.length} CoinGecko tickers now.`,
+          ? `CoinGecko lists an active ${claim.targetName} market for this token now.`
+          : `${claim.targetName} is not among the ${tickers.length} exchange markets CoinGecko lists for this token now.`,
         sourceUrl: snap.coinDetails.url,
         fetchedAt: snap.coinDetails.fetchedAt,
         evidenceSha256: snap.coinDetails.sha256,

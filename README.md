@@ -23,7 +23,7 @@
   Expected output summary:
   ```text
    Test Files  15 passed (15)
-        Tests  143 passed (143)
+        Tests  144 passed (144)
   ```
 - **Run live with CoinGecko & OpenRouter keys:**
   ```bash

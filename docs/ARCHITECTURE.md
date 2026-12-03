@@ -18,5 +18,5 @@ flowchart LR
 ## Design guarantees
 
 - **No LLM verdicts**: `src/checker/verdict.ts` evaluates every claim mathematically against CoinGecko payloads using `src/checker/tolerances.ts`.
-- **Grounded summaries**: `src/checker/summarizer.ts` checks every digit in any model-generated sentence against the evidence pool and falls back to a deterministic template if any ungrounded number appears.
+- **Grounded summaries**: `src/checker/summarizer.ts` asks the model for one sentence only on numeric claims, checks every digit against the evidence pool, requires both the claimed and the observed number to appear (`keepsComparison`), and falls back to the deterministic reason otherwise. Yes/no claims (listings, authorities, trending) and `Can't check` verdicts always use the deterministic sentence.
 - **Verifiable receipts**: `src/bundle/canonical.ts` sorts keys recursively before SHA-256 hashing, allowing identical verification in the Worker (`/api/r/<id>/verify`) and the browser.

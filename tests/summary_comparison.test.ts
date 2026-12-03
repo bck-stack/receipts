@@ -71,3 +71,19 @@ describe("Claimed value and summary keep the comparison", () => {
     expect(keepsComparison("Jupiter trades on Binance according to CoinGecko tickers.", listing)).toBe(true);
   });
 });
+
+describe("Yes/no claims keep their deterministic sentence", () => {
+  it("does not call the model for listings", async () => {
+    const [listing] = await verdictsFor(`$JUP ${JUP} listed on Binance`);
+    let called = false;
+    const s = await summarizeVerdict(listing, {
+      openRouterApiKey: "k",
+      fetchFn: async () => {
+        called = true;
+        return new Response(JSON.stringify({ choices: [{ message: { content: "unused" } }] }), { status: 200 });
+      },
+    });
+    expect(called).toBe(false);
+    expect(s).toBe("CoinGecko lists an active Binance market for this token now.");
+  });
+});

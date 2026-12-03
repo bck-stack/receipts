@@ -283,11 +283,11 @@ describe("All 17 claim type reasons, comparators, periods, and LLM direction gua
   it("13. cex_listing — TRUE/FALSE", () => {
     const ok = checkSingleClaim(claim({ type: "cex_listing", targetName: "Binance" }), snap, NOW_MS);
     expect(ok.verdict).toBe("TRUE");
-    expect(ok.reason).toBe("Active ticker found on Binance in CoinGecko now.");
+    expect(ok.reason).toBe("CoinGecko lists an active Binance market for this token now.");
 
     const fail = checkSingleClaim(claim({ type: "cex_listing", targetName: "Coinbase" }), snap, NOW_MS);
     expect(fail.verdict).toBe("FALSE");
-    expect(fail.reason).toBe("Coinbase was not found among 2 CoinGecko tickers now.");
+    expect(fail.reason).toBe("Coinbase is not among the 2 exchange markets CoinGecko lists for this token now.");
   });
 
   it("14. ath — TRUE/FALSE across USD and drawdown percent + comparators", () => {
