@@ -392,5 +392,141 @@
       "mint_authority",
       "holders_count"
     ]
+  },
+  {
+    "id": "post-36",
+    "synthetic": true,
+    "split": "held_out",
+    "category": "held_out_mixed_periods",
+    "post": "$JUP jumped 18% in the last 1h while still down 12% over 24h; $4.5M liquidity",
+    "expectedAddress": null,
+    "expectedTicker": "JUP",
+    "expectedTypes": [
+      "price_change",
+      "price_change",
+      "liquidity_usd"
+    ]
+  },
+  {
+    "id": "post-37",
+    "synthetic": true,
+    "split": "held_out",
+    "category": "held_out_two_tokens",
+    "post": "Rotating out of $WIF ($1.2B mcap) into $BONK after $BONK gained 15% today with $28M 24h volume",
+    "expectedAddress": null,
+    "expectedTicker": "BONK",
+    "expectedTypes": [
+      "price_change",
+      "volume_24h"
+    ]
+  },
+  {
+    "id": "post-38",
+    "synthetic": true,
+    "split": "held_out",
+    "category": "held_out_pt_words",
+    "post": "$JUP com dez mil holders e liquidez de dois milhões de dólares",
+    "expectedAddress": null,
+    "expectedTicker": "JUP",
+    "expectedTypes": [
+      "holders_count",
+      "liquidity_usd"
+    ]
+  },
+  {
+    "id": "post-39",
+    "synthetic": true,
+    "split": "held_out",
+    "category": "held_out_es_words",
+    "post": "$BONK tiene cincuenta mil holders y subió veinte por ciento en 24h",
+    "expectedAddress": null,
+    "expectedTicker": "BONK",
+    "expectedTypes": [
+      "holders_count",
+      "price_change"
+    ]
+  },
+  {
+    "id": "post-40",
+    "synthetic": true,
+    "split": "held_out",
+    "category": "held_out_ambiguous_thresholds",
+    "post": "$WIF market cap around $2B, nearly 100k holders, top 10 hold roughly 12%",
+    "expectedAddress": null,
+    "expectedTicker": "WIF",
+    "expectedTypes": [
+      "market_cap",
+      "holders_count",
+      "holder_concentration"
+    ]
+  },
+  {
+    "id": "post-41",
+    "synthetic": true,
+    "split": "held_out",
+    "category": "held_out_pt_mixed",
+    "post": "$BONK caiu 8% na última hora, volume 24h $30M, listado na Binance",
+    "expectedAddress": null,
+    "expectedTicker": "BONK",
+    "expectedTypes": [
+      "price_change",
+      "volume_24h",
+      "cex_listing"
+    ]
+  },
+  {
+    "id": "post-42",
+    "synthetic": true,
+    "split": "held_out",
+    "category": "held_out_es_period_mix",
+    "post": "$JUP subió 6% en 5m pero bajó 9% en 7d; FDV $1.4B",
+    "expectedAddress": null,
+    "expectedTicker": "JUP",
+    "expectedTypes": [
+      "price_change",
+      "price_change",
+      "fdv"
+    ]
+  },
+  {
+    "id": "post-43",
+    "synthetic": true,
+    "split": "held_out",
+    "category": "held_out_pt_unverifiable",
+    "post": "$WIF com parceria tier-1 anunciada hoje e LP queimada; preço $2.40",
+    "expectedAddress": null,
+    "expectedTicker": "WIF",
+    "expectedTypes": [
+      "unverifiable",
+      "lp_locked_or_burned",
+      "price"
+    ]
+  },
+  {
+    "id": "post-44",
+    "synthetic": true,
+    "split": "held_out",
+    "category": "held_out_two_tokens_mint",
+    "post": "$BONK DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263 vs $WIF: $BONK mint renounced, freeze disabled, launched 700 days ago",
+    "expectedAddress": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+    "expectedTicker": "BONK",
+    "expectedTypes": [
+      "mint_authority",
+      "freeze_authority",
+      "token_age"
+    ]
+  },
+  {
+    "id": "post-45",
+    "synthetic": true,
+    "split": "held_out",
+    "category": "held_out_pt_words_ath",
+    "post": "$JUP está 45% abaixo do ATH; três milhões de volume 24h",
+    "expectedAddress": null,
+    "expectedTicker": "JUP",
+    "expectedTypes": [
+      "ath",
+      "volume_24h"
+    ]
   }
 ]

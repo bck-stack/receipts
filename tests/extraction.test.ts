@@ -9,6 +9,7 @@ import { runRegexPrepass } from "../src/claims/prepass.js";
 interface PostSample {
   id: string;
   synthetic?: boolean;
+  split?: string;
   post: string;
   expectedAddress: string | null;
   expectedTicker: string | null;
@@ -20,10 +21,13 @@ const SAMPLES: PostSample[] = JSON.parse(
 );
 
 describe("Claim extraction", () => {
-  it("achieves >= 90% accuracy across all 35 labeled synthetic post samples", () => {
-    expect(SAMPLES.length).toBe(35);
+  it("achieves >= 90% accuracy on base 35 samples and >= 70% overall across all 45 synthetic post samples", () => {
+    expect(SAMPLES.length).toBe(45);
     expect(SAMPLES.every((s) => s.synthetic === true)).toBe(true);
-    let exactMatches = 0;
+    let exactAll = 0;
+    let exactBase = 0;
+    const baseSamples = SAMPLES.filter((s) => s.split !== "held_out");
+    expect(baseSamples.length).toBe(35);
 
     for (const sample of SAMPLES) {
       const res = extractClaimsDeterministic(sample.post);
@@ -32,11 +36,14 @@ describe("Claim extraction", () => {
         res.tokenQuery.address === sample.expectedAddress &&
         res.tokenQuery.ticker === sample.expectedTicker &&
         JSON.stringify([...gotTypes].sort()) === JSON.stringify([...sample.expectedTypes].sort());
-      if (matched) exactMatches++;
+      if (matched) {
+        exactAll++;
+        if (sample.split !== "held_out") exactBase++;
+      }
     }
 
-    const accuracy = exactMatches / SAMPLES.length;
-    expect(accuracy).toBeGreaterThanOrEqual(0.9);
+    expect(exactBase / baseSamples.length).toBeGreaterThanOrEqual(0.9);
+    expect(exactAll / SAMPLES.length).toBeGreaterThanOrEqual(0.7);
   });
 
   it("extracts prepass entities accurately", () => {

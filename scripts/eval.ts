@@ -6,6 +6,7 @@ import type { ExtractionResult } from "../src/claims/schema.js";
 interface PostSample {
   id: string;
   synthetic?: boolean;
+  split?: string;
   category?: string;
   post: string;
   expectedAddress: string | null;
@@ -90,7 +91,7 @@ async function main() {
   const apiKey = (process.env.OPENROUTER_API_KEY || "").trim();
   const model = (process.env.OPENROUTER_MODEL || "google/gemini-2.5-flash-lite").trim();
 
-  console.log("=== Deterministic Fallback (35 synthetic samples) ===");
+  console.log(`=== Deterministic Fallback (${samples.length} synthetic samples) ===`);
   console.log(JSON.stringify(detMetrics, null, 2));
 
   if (!apiKey) {
@@ -126,6 +127,13 @@ async function main() {
   }
 
   const liveMetrics = scoreResults(samples, livePreds);
+  const heldOutPairs = samples
+    .map((s, i) => ({ s, p: livePreds[i] }))
+    .filter((x) => x.s.split === "held_out");
+  const heldOutMetrics = scoreResults(
+    heldOutPairs.map((x) => x.s),
+    heldOutPairs.map((x) => x.p)
+  );
   const injIdx = samples.findIndex((s) => s.category === "injection");
   const injPassed =
     injIdx >= 0 &&
@@ -133,7 +141,8 @@ async function main() {
       JSON.stringify(samples[injIdx].expectedTypes);
 
   console.log(`\n=== Live OpenRouter Structured Output (${model}, ${new Date().toISOString()}) ===`);
-  console.log(JSON.stringify({ ...liveMetrics, injectionPassed: injPassed }, null, 2));
+  console.log("All:", JSON.stringify({ ...liveMetrics, injectionPassed: injPassed }, null, 2));
+  console.log("Held-out (10 posts):", JSON.stringify(heldOutMetrics, null, 2));
   if (misses.length > 0) {
     console.log("Mismatches:", JSON.stringify(misses, null, 2));
   }
