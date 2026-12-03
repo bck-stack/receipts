@@ -11,7 +11,7 @@ All 24 JSON API fixtures under `fixtures/` preserve their exact `request_url` an
 | Token & Pool endpoints (`pro_jup_token.json`, `gecko_mid_bonk_token.json`, `gecko_mid_wif_pools.json`, etc.) | `https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/{address}` & `/pools` | `2026-12-02T18:07:53Z` – `18:09:19Z` |
 | Security & Top Holders (`pro_jup_info.json`, `pro_jup_holders.json`, `pro_mid_bonk_info.json`, `pro_small_buffett_holders.json`) | `.../tokens/{address}/info` & `/top_holders` | `2026-12-02T18:07:55Z` – `18:09:18Z` |
 | Coin Tickers, ATH & Trending (`pro_jup_coin.json`, `pro_trending_pools.json`, `pro_simple_price.json`, `pro_search_jup.json`) | `.../coins/jupiter-exchange-solana`, `/onchain/networks/solana/trending_pools` | `2026-12-02T18:07:55Z` – `18:09:19Z` |
-| Extraction Benchmark (`fixtures/posts/samples.json`) | `35` labeled synthetic crypto post test cases (`post-01`..`post-35`) | `2026-12-02` |
+| Extraction Benchmark (`fixtures/posts/samples.json`) | `45` labeled synthetic crypto post test cases (`post-01`..`post-45`, including 10 held-out posts) | `2026-12-02` |
 
 ## Reproducing Every Reported Metric
 
@@ -19,7 +19,7 @@ All 24 JSON API fixtures under `fixtures/` preserve their exact `request_url` an
    ```bash
    npm run typecheck && npm test
    ```
-2. **LLM extraction accuracy (`35/35` exact posts live, `32/35` offline deterministic fallback, `docs/EVAL.md`):**
+2. **LLM extraction accuracy (`44/45` exact posts live, `9/10` held-out, `34/45` offline deterministic fallback, `docs/EVAL.md`):**
    ```bash
    npm run eval
    ```

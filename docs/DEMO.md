@@ -12,7 +12,7 @@ Paste or point to a viral Solana meme post claiming `"up 300% today, liquidity $
 ## 0:40 – 1:45 | Ambiguity, Edge Cases & Proof (1m)
 1. Show `$BONK` or `$WIF` checked by ticker alone: Receipts disambiguates by 24h trading volume and shows `"We checked Bonk (...), the most traded token with this ticker. Wrong token? Paste its address."`
 2. Mention period-mismatch `MISLEADING` detection (claiming `"today"` using a 5-minute candle) and honest `UNVERIFIABLE` handling for unexposed metrics like `LP locked`.
-3. Scroll to the collapsed **Proof** accordion at the bottom (`<details id="proof-section">`) and click **Verify SHA-256 in browser** — the browser recomputes the canonical JSON SHA-256 locally and shows the CoinGecko x402 / Solana Memo proof.
+3. Scroll to the collapsed **Proof** accordion at the bottom (`<details id="proof-section">`) and click **Verify hash & on-chain memo** — the browser recomputes the canonical JSON SHA-256 locally and shows the CoinGecko x402 / Solana Memo proof.
 
 ## 1:45 – 2:30 | Solana x402 + Telegram Group Bot (45s)
 1. Highlight `src/solana/x402.ts` (official `@x402/core` + `@x402/svm` v2 paying `$0.005` USDC on CoinGecko's x402 routes within per-check `$0.05` and daily `$1.00` caps) and `src/solana/memo.ts` (`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr` seal).
