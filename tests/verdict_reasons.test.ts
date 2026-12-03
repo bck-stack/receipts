@@ -211,15 +211,15 @@ describe("All 17 claim type reasons, comparators, periods, and LLM direction gua
   it("7. holder_concentration — TRUE/FALSE across lte, gte, eq", () => {
     const lteOk = checkSingleClaim(claim({ type: "holder_concentration", value: 70, comparator: "lte", topN: 10 }), snap, NOW_MS);
     expect(lteOk.verdict).toBe("TRUE");
-    expect(lteOk.reason).toBe("Top 10 holders now is 60.00%, below the claimed 70.00%.");
+    expect(lteOk.reason).toBe("Top 10 wallets now hold 60.00%, below the claimed 70.00%.");
 
     const lteFail = checkSingleClaim(claim({ type: "holder_concentration", value: 20, comparator: "lt", topN: 10 }), snap, NOW_MS);
     expect(lteFail.verdict).toBe("FALSE");
-    expect(lteFail.reason).toBe("Top 10 holders now is 60.00%, above the claimed 20.00%.");
+    expect(lteFail.reason).toBe("Top 10 wallets now hold 60.00%, above the claimed 20.00%.");
 
     const eqOk = checkSingleClaim(claim({ type: "holder_concentration", value: 60, comparator: "eq", topN: 10 }), snap, NOW_MS);
     expect(eqOk.verdict).toBe("TRUE");
-    expect(eqOk.reason).toBe("Top 10 holders hold 60.00% now, within 2pp of the claimed 60%.");
+    expect(eqOk.reason).toBe("Top 10 wallets now hold 60.00%, within 2pp of the claimed 60%.");
   });
 
   it("8. holders_count — TRUE/FALSE across comparators", () => {

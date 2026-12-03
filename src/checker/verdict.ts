@@ -41,26 +41,27 @@ function numericReason(
   comparator: ExtractedClaim["comparator"],
   ok: boolean,
   fmt: (n: number) => string,
-  tolText = "10%"
+  tolText = "10%",
+  verb = "is"
 ): string {
   const mode = comparator || "eq";
   const obs = fmt(observed);
   const cl = fmt(claimed);
   if (mode === "gte" || mode === "gt") {
-    if (!ok) return `${label} is ${obs}, below the claimed ${cl}.`;
-    if (observed > claimed) return `${label} is ${obs}, above the claimed ${cl}.`;
-    if (observed === claimed) return `${label} is ${obs}, at or above the claimed ${cl}.`;
-    return `${label} is ${obs}, within ${tolText} of the claimed ${cl}.`;
+    if (!ok) return `${label} ${verb} ${obs}, below the claimed ${cl}.`;
+    if (observed > claimed) return `${label} ${verb} ${obs}, above the claimed ${cl}.`;
+    if (observed === claimed) return `${label} ${verb} ${obs}, at or above the claimed ${cl}.`;
+    return `${label} ${verb} ${obs}, within ${tolText} of the claimed ${cl}.`;
   }
   if (mode === "lte" || mode === "lt") {
-    if (!ok) return `${label} is ${obs}, above the claimed ${cl}.`;
-    if (observed < claimed) return `${label} is ${obs}, below the claimed ${cl}.`;
-    if (observed === claimed) return `${label} is ${obs}, at or below the claimed ${cl}.`;
-    return `${label} is ${obs}, within ${tolText} of the claimed ${cl}.`;
+    if (!ok) return `${label} ${verb} ${obs}, above the claimed ${cl}.`;
+    if (observed < claimed) return `${label} ${verb} ${obs}, below the claimed ${cl}.`;
+    if (observed === claimed) return `${label} ${verb} ${obs}, at or below the claimed ${cl}.`;
+    return `${label} ${verb} ${obs}, within ${tolText} of the claimed ${cl}.`;
   }
-  if (ok) return `${label} is ${obs}, within ${tolText} of the claimed ${cl}.`;
-  if (claimed === 0) return `${label} is ${obs}, away from the claimed ${cl}.`;
-  return `${label} is ${obs}, more than ${tolText} ${observed > claimed ? "above" : "below"} the claimed ${cl}.`;
+  if (ok) return `${label} ${verb} ${obs}, within ${tolText} of the claimed ${cl}.`;
+  if (claimed === 0) return `${label} ${verb} ${obs}, away from the claimed ${cl}.`;
+  return `${label} ${verb} ${obs}, more than ${tolText} ${observed > claimed ? "above" : "below"} the claimed ${cl}.`;
 }
 
 function comparatorSymbol(mode: ExtractedClaim["comparator"]): string {
@@ -404,9 +405,9 @@ export function checkSingleClaim(
       const reason =
         comp === "eq"
           ? ok
-            ? `Top ${topN} holders hold ${obsPct.toFixed(2)}% now, within 2pp of the claimed ${claim.value}%.`
-            : `Top ${topN} holders hold ${obsPct.toFixed(2)}% now, ${obsPct > claim.value ? "above" : "below"} the claimed ${claim.value}%.`
-          : numericReason(`Top ${topN} holders now`, obsPct, claim.value, comp, ok, (n) => `${n.toFixed(2)}%`, "2pp");
+            ? `Top ${topN} wallets now hold ${obsPct.toFixed(2)}%, within 2pp of the claimed ${claim.value}%.`
+            : `Top ${topN} wallets now hold ${obsPct.toFixed(2)}%, ${obsPct > claim.value ? "above" : "below"} the claimed ${claim.value}%.`
+          : numericReason(`Top ${topN} wallets now`, obsPct, claim.value, comp, ok, (n) => `${n.toFixed(2)}%`, "2pp", "hold");
 
       return {
         claim,

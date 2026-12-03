@@ -322,7 +322,7 @@ export function createAppHandler(deps: AppDependencies = {}) {
         const rpcUrl =
           bundle.seal.network === "devnet"
             ? env.SOLANA_RPC_URL || "https://api.devnet.solana.com"
-            : env.SOLANA_MAINNET_RPC_URL || "https://api.mainnet-beta.solana.com";
+            : env.SOLANA_MAINNET_RPC_URL || "https://solana-rpc.publicnode.com";
         const onChain = await verifyMemoOnChain({
           signature: bundle.seal.signature,
           expectedMemo: bundle.seal.memo,
