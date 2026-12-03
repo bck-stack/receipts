@@ -19,4 +19,4 @@ Paste or point to a viral Solana meme post claiming `"up 300% today, liquidity $
 2. Show `src/telegram/bot.ts` + `scripts/set-webhook.ts`: ignores normal chat, replies once per post with compact verdicts and `/r/<id>`, and supports `/off`, `/on`, `/budget` admin controls.
 
 ## 2:30 – 3:00 | Close
-Wrap up: zero hallucinated numbers (`npm run eval`: `35/35` exact extraction), live CoinGecko Pro + x402 verification (`Data by CoinGecko API`), and browser-verifiable SHA-256 receipts sealed on Solana.
+Wrap up: zero hallucinated numbers (`npm run eval`: `44/45` exact extraction across 45 posts, `9/10` on held-out, `1.000` claim precision), live CoinGecko Pro + x402 verification (`Data by CoinGecko API`), and browser-verifiable SHA-256 receipts sealed on Solana devnet.

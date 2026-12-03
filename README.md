@@ -4,9 +4,9 @@
 
 **For the judges**
 
-- Receipts fact-checks Solana token claims from any X or Telegram post against live CoinGecko data, returning `Claimed` vs `Actually` cards (`TRUE`, `FALSE`, `MISLEADING`, `UNVERIFIABLE`) in plain English.
-- Every API payload is canonically hashed (`SHA-256`), renderable as a `1200x630` PNG share card (`/r/<id>/card.png`), paid via CoinGecko's official x402 Solana v2 protocol (`@x402/svm`), and sealed with a Solana Memo instruction.
-- Live OpenRouter `google/gemini-2.5-flash-lite` structured extraction scored `35/35` exact posts (`1.000` precision, injection-safe) on our benchmark; all 17 claim types and `$BONK`/`$WIF` ticker disambiguation are live-verified against CoinGecko Pro.
+- Receipts fact-checks Solana token claims from any X or Telegram post against live CoinGecko data, returning `Claimed` vs `Actually` cards (`TRUE`, `FALSE`, `MISLEADING`, `Can't check`) in plain English.
+- Every API payload is canonically hashed (`SHA-256`), renderable as a `1200x630` PNG share card (`/r/<id>/card.png`), paid via CoinGecko's official x402 Solana v2 protocol (`@x402/svm`), and sealed with a Solana Memo instruction on devnet.
+- Live OpenRouter structured extraction (`OPENROUTER_MODEL`, Gemini 2.5 Flash-Lite) scored `44/45` exact posts (`9/10` on held-out, `1.000` claim precision, injection-safe) on our benchmark; all 17 claim types and `$BONK`/`$WIF` ticker disambiguation are live-verified against CoinGecko Pro.
 - **Live link:** pending Worker deploy (run locally in 2 minutes below).
 - **Demo video:** pending final recording ([3-minute script](docs/DEMO.md)).
 
@@ -61,7 +61,7 @@ Claims not exposed by CoinGecko (such as `lp_locked_or_burned` or `"team is full
 
 - **LP lock/burn & subjective claims stay `UNVERIFIABLE`:** CoinGecko Solana APIs do not expose LP lock/burn status or off-chain claims like `"team doxxed"`, so Receipts explicitly refuses to guess.
 - **Pump.fun null authorities:** Newly launched Pump.fun tokens frequently report `mint_authority: null` / `freeze_authority: null`; Receipts marks those `UNVERIFIABLE` rather than assuming renounced.
-- **Live devnet/mainnet signing & public deploy pending:** Public Solana devnet/testnet RPC faucets returned HTTP `410` (web faucet is captcha-gated), so real signing awaits funded `SOLANA_WALLET_SECRET` and Cloudflare deployment (`scripts/x402-smoke.ts` and `scripts/seal-mainnet-smoke.ts` verify transaction structure via `simulateTransaction`).
+- **Mainnet signing & public deploy pending:** Devnet Memo sealing is live-verified (`SOLANA_WALLET_SECRET` funded with devnet SOL); mainnet x402 payment (`scripts/x402-smoke.ts`) and mainnet Memo seal (`scripts/seal-mainnet-smoke.ts`) verify transaction structure via `simulateTransaction` and await mainnet wallet funding + Cloudflare deployment.
 - **Telegram webhook registration pending public URL:** Group bot runtime is covered by tests; live `npm run telegram:webhook` awaits the public Worker URL.
 
 ## Project layout
