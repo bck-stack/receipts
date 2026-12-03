@@ -43,6 +43,24 @@ export interface Env {
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
   TELEGRAM_ADMIN_IDS?: string;
+  /** Cloudflare rate-limiting binding (see `[[ratelimits]]` in wrangler.toml). */
+  CHECK_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
+}
+
+/** Each check spends a model call and several CoinGecko requests, so one connection gets a few per minute. */
+export const CHECK_RATE_LIMIT_MESSAGE =
+  "Too many checks from this connection. Please wait a minute and try again.";
+
+export async function isOverCheckLimit(request: Request, env: Env): Promise<boolean> {
+  if (!env.CHECK_LIMITER) return false;
+  const client = request.headers.get("cf-connecting-ip") || "unknown";
+  try {
+    const { success } = await env.CHECK_LIMITER.limit({ key: `check:${client}` });
+    return !success;
+  } catch (caught) {
+    captureError(caught, "index.ts:rate-limit", "warning");
+    return false;
+  }
 }
 
 const defaultMemoryStore = new MemoryBundleStore();
@@ -77,6 +95,29 @@ function makeBundleId(): string {
   return `rcpt_${hex}`;
 }
 
+/** Seals a bundle with a Solana Memo when a wallet is configured; a failed seal leaves it unsealed. */
+async function sealIfConfigured(
+  bundle: EvidenceBundle,
+  env: Env,
+  deps: AppDependencies,
+  where: string
+): Promise<EvidenceBundle> {
+  if (deps.sealBundleFn) return deps.sealBundleFn(bundle, env);
+  const keypair = loadSolanaKeypair(env.SOLANA_WALLET_SECRET);
+  if (!keypair) return bundle;
+  try {
+    return await sealEvidenceBundleOnSolana({
+      bundle,
+      payer: keypair,
+      rpcUrl: env.SOLANA_RPC_URL || "https://api.devnet.solana.com",
+    });
+  } catch (sealErr) {
+    captureError(sealErr, where, "warning");
+    console.warn("Solana seal failed:", sealErr instanceof Error ? sealErr.message : String(sealErr));
+    return bundle;
+  }
+}
+
 export function createAppHandler(deps: AppDependencies = {}) {
   return async function handleRequest(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -102,6 +143,9 @@ export function createAppHandler(deps: AppDependencies = {}) {
     }
 
     if (request.method === "POST" && url.pathname === "/api/check/stream") {
+      if (await isOverCheckLimit(request, env)) {
+        return Response.json({ error: CHECK_RATE_LIMIT_MESSAGE }, { status: 429 });
+      }
       let postText = "";
       try {
         const body = (await request.json()) as { post?: string };
@@ -131,7 +175,6 @@ export function createAppHandler(deps: AppDependencies = {}) {
             });
 
             const keypair = loadSolanaKeypair(env.SOLANA_WALLET_SECRET);
-            const rpcUrl = env.SOLANA_RPC_URL || "https://api.devnet.solana.com";
             const budget = new X402BudgetTracker({
               perCheckUsd: Number(env.X402_PER_CHECK_BUDGET_USD || "0.05"),
               dailyUsd: Number(env.X402_DAILY_BUDGET_USD || "1.0"),
@@ -171,16 +214,7 @@ export function createAppHandler(deps: AppDependencies = {}) {
               snapshot,
               verdicts,
             });
-            if (deps.sealBundleFn) {
-              bundle = await deps.sealBundleFn(bundle, env);
-            } else if (keypair) {
-              try {
-                bundle = await sealEvidenceBundleOnSolana({ bundle, payer: keypair, rpcUrl });
-              } catch (sealErr) {
-                captureError(sealErr, "index.ts:168", "warning");
-                console.warn("Solana seal failed:", sealErr instanceof Error ? sealErr.message : String(sealErr));
-              }
-            }
+            bundle = await sealIfConfigured(bundle, env, deps, "index.ts:seal-stream");
             await store.put(bundle);
             emit({ step: "done", bundle });
           } catch (err) {
@@ -201,6 +235,9 @@ export function createAppHandler(deps: AppDependencies = {}) {
     }
 
     if (request.method === "POST" && url.pathname === "/api/check") {
+      if (await isOverCheckLimit(request, env)) {
+        return Response.json({ error: CHECK_RATE_LIMIT_MESSAGE }, { status: 429 });
+      }
       try {
         const body = (await request.json()) as { post?: string };
         const postText = String(body?.post || "").trim();
@@ -215,7 +252,6 @@ export function createAppHandler(deps: AppDependencies = {}) {
         });
 
         const keypair = loadSolanaKeypair(env.SOLANA_WALLET_SECRET);
-        const rpcUrl = env.SOLANA_RPC_URL || "https://api.devnet.solana.com";
         const budget = new X402BudgetTracker({
           perCheckUsd: Number(env.X402_PER_CHECK_BUDGET_USD || "0.05"),
           dailyUsd: Number(env.X402_DAILY_BUDGET_USD || "1.0"),
@@ -257,20 +293,7 @@ export function createAppHandler(deps: AppDependencies = {}) {
           snapshot,
           verdicts,
         });
-        if (deps.sealBundleFn) {
-          bundle = await deps.sealBundleFn(bundle, env);
-        } else if (keypair) {
-          try {
-            bundle = await sealEvidenceBundleOnSolana({
-              bundle,
-              payer: keypair,
-              rpcUrl,
-            });
-          } catch (sealErr) {
-            captureError(sealErr, "index.ts:256", "warning");
-            console.warn("Solana seal failed:", sealErr instanceof Error ? sealErr.message : String(sealErr));
-          }
-        }
+        bundle = await sealIfConfigured(bundle, env, deps, "index.ts:seal-check");
         await store.put(bundle);
         return Response.json(bundle, { status: 200 });
       } catch (err) {
@@ -316,6 +339,8 @@ export function createAppHandler(deps: AppDependencies = {}) {
         state: deps.botState || defaultBotState,
         origin: url.origin,
         fetchFn: deps.fetchFn,
+        makeId: makeBundleId,
+        sealFn: (bundle) => sealIfConfigured(bundle, env, deps, "index.ts:seal-telegram"),
       });
       return Response.json(outcome);
     }

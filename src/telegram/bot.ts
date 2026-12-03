@@ -1,4 +1,4 @@
-import { buildEvidenceBundle } from "../bundle/canonical.js";
+import { buildEvidenceBundle, type EvidenceBundle } from "../bundle/canonical.js";
 import type { BundleStore } from "../bundle/store.js";
 import { resolveTokenEvidence } from "../checker/resolver.js";
 import { evaluateAllClaims } from "../checker/verdict.js";
@@ -26,6 +26,25 @@ export interface GroupBotState {
   seenMessageKeys: Set<string>;
   replyTimestampsByChat: Map<number, number[]>;
 }
+
+function randomReceiptId(): string {
+  const bytes = new Uint8Array(5);
+  crypto.getRandomValues(bytes);
+  return `rcpt_${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+export const TELEGRAM_HELP_TEXT = [
+  "Receipts checks crypto claims against live CoinGecko data.",
+  "",
+  "Send me a post about a Solana token, for example:",
+  "$BONK has over $10M liquidity and is listed on Binance",
+  "",
+  "I reply with what each claim says, what the data shows now, and a link to the full receipt.",
+  "In a group, reply to a post with /check.",
+].join("\n");
+
+export const TELEGRAM_NOT_CHECKABLE_TEXT =
+  "I could not find a token and a checkable claim in that message. Name the token ($TICKER or its address) and a number or fact, for example: $WIF has over $50M liquidity.";
 
 export function createGroupBotState(defaultBudgetUsd = 0.05): GroupBotState {
   return {
@@ -65,6 +84,10 @@ export async function handleTelegramWebhook(params: {
   fetchFn?: typeof fetch;
   nowMs?: number;
   rateLimitPerMin?: number;
+  /** Receipt ids are random so a public link never carries the chat or user id. */
+  makeId?: () => string;
+  /** Seals the receipt on Solana, like receipts made on the website. */
+  sealFn?: (bundle: EvidenceBundle) => Promise<EvidenceBundle>;
 }): Promise<{ status: string; bundleId?: string; message?: string }> {
   const msg = params.update.message;
   if (!msg || !msg.text) {
@@ -109,12 +132,18 @@ export async function handleTelegramWebhook(params: {
 
   let targetText = text;
   let explicitCheck = false;
+  const isPrivateChat = msg.chat.type === "private";
 
   // Admin & /check commands
   if (text.startsWith("/")) {
     const [rawCmd, ...restParts] = text.split(/\s+/);
     const cmd = rawCmd.split("@")[0].toLowerCase();
     const arg = restParts.join(" ").trim();
+
+    if (cmd === "/start" || cmd === "/help") {
+      await sendReply(TELEGRAM_HELP_TEXT);
+      return { status: "help_sent" };
+    }
 
     if (cmd === "/check") {
       explicitCheck = true;
@@ -124,9 +153,10 @@ export async function handleTelegramWebhook(params: {
         return { status: "ignored_not_checkable" };
       }
     } else {
+      // Group settings change only for listed admins; with no admin list nobody can change them.
       const senderId = msg.from?.id;
       const admins = params.adminIds || [];
-      if (admins.length > 0 && (!senderId || !admins.includes(senderId))) {
+      if (!senderId || !admins.includes(senderId)) {
         return { status: "ignored_non_admin_command" };
       }
       if (cmd === "/on") {
@@ -159,6 +189,8 @@ export async function handleTelegramWebhook(params: {
 
   const extracted = extractClaimsDeterministic(targetText);
   if ((!extracted.tokenQuery.address && !extracted.tokenQuery.ticker) || extracted.claims.length === 0) {
+    // In a group, posts without checkable claims are ignored quietly; one-to-one, say why.
+    if (isPrivateChat || explicitCheck) await sendReply(TELEGRAM_NOT_CHECKABLE_TEXT);
     return { status: "ignored_not_checkable" };
   }
 
@@ -184,13 +216,14 @@ export async function handleTelegramWebhook(params: {
     includeTrending: extracted.claims.some((c) => c.type === "trending"),
   });
   const verdicts = evaluateAllClaims(extracted.claims, snapshot, nowMs);
-  const id = `rcpt_tg_${chatId}_${msg.message_id}`.replace(/[^A-Za-z0-9_-]/g, "");
-  const bundle = await buildEvidenceBundle({
+  const id = params.makeId ? params.makeId() : randomReceiptId();
+  const built = await buildEvidenceBundle({
     id,
     inputPost: targetText,
     snapshot,
     verdicts,
   });
+  const bundle = params.sealFn ? await params.sealFn(built) : built;
   await params.store.put(bundle);
 
   const replyText = formatCompactTelegramReply({

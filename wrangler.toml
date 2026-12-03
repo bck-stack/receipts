@@ -12,3 +12,12 @@ preview_id = "local-receipts-kv"
 type = "Data"
 globs = ["**/*.ttf"]
 fallthrough = true
+
+# Six checks per connection per minute; each check spends a model call and CoinGecko requests.
+[[ratelimits]]
+name = "CHECK_LIMITER"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 6
+  period = 60
