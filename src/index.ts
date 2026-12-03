@@ -165,8 +165,8 @@ export function createAppHandler(deps: AppDependencies = {}) {
             } else if (keypair) {
               try {
                 bundle = await sealEvidenceBundleOnSolana({ bundle, payer: keypair, rpcUrl });
-              } catch {
-                // keep unsealed
+              } catch (sealErr) {
+                console.warn("Solana seal failed:", sealErr instanceof Error ? sealErr.message : String(sealErr));
               }
             }
             await store.put(bundle);
@@ -253,8 +253,8 @@ export function createAppHandler(deps: AppDependencies = {}) {
               payer: keypair,
               rpcUrl,
             });
-          } catch {
-            // Keep unsealed bundle if RPC fails rather than losing evidence
+          } catch (sealErr) {
+            console.warn("Solana seal failed:", sealErr instanceof Error ? sealErr.message : String(sealErr));
           }
         }
         await store.put(bundle);

@@ -26,13 +26,17 @@ export interface MemoRpcClient {
   simulateRawTransaction?(rawTx: Uint8Array): Promise<MemoSimulationResult>;
 }
 
+const RPC_HEADERS = {
+  "Content-Type": "application/json",
+};
+
 export function createConnectionMemoRpc(rpcUrl: string, fetchFn?: typeof fetch): MemoRpcClient {
   const f = fetchFn ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
   return {
     async getLatestBlockhash() {
       const res = await f(rpcUrl, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: RPC_HEADERS,
         body: JSON.stringify({
           jsonrpc: "2.0",
           id: 1,
@@ -53,7 +57,7 @@ export function createConnectionMemoRpc(rpcUrl: string, fetchFn?: typeof fetch):
       const b64 = Buffer.from(rawTx).toString("base64");
       const res = await f(rpcUrl, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: RPC_HEADERS,
         body: JSON.stringify({
           jsonrpc: "2.0",
           id: 1,
@@ -71,7 +75,7 @@ export function createConnectionMemoRpc(rpcUrl: string, fetchFn?: typeof fetch):
       const b64 = Buffer.from(rawTx).toString("base64");
       const res = await f(rpcUrl, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: RPC_HEADERS,
         body: JSON.stringify({
           jsonrpc: "2.0",
           id: 1,
@@ -169,18 +173,7 @@ export async function verifyMemoOnChain(params: {
 }): Promise<{ verified: boolean; onChainMemo: string | null }> {
   const fetchFn = params.fetchFn || fetch;
   try {
-    const res = await fetchFn(params.rpcUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "getTransaction",
-        params: [params.signature, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0 }],
-      }),
-    });
-    if (!res.ok) return { verified: false, onChainMemo: null };
-    const payload = (await res.json()) as {
+    let payload: {
       result?: {
         meta?: { logMessages?: string[] };
         transaction?: {
@@ -188,8 +181,27 @@ export async function verifyMemoOnChain(params: {
             instructions?: Array<{ program?: string; parsed?: unknown }>;
           };
         };
-      };
-    };
+      } | null;
+    } = {};
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const res = await fetchFn(params.rpcUrl, {
+        method: "POST",
+        headers: RPC_HEADERS,
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "getTransaction",
+          params: [
+            params.signature,
+            { encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "confirmed" },
+          ],
+        }),
+      });
+      if (!res.ok) return { verified: false, onChainMemo: null };
+      payload = (await res.json()) as typeof payload;
+      if (payload.result) break;
+      await new Promise((r) => setTimeout(r, 1500));
+    }
     const instructions = payload.result?.transaction?.message?.instructions || [];
     for (const ix of instructions) {
       if (ix.program === "spl-memo" && typeof ix.parsed === "string") {
