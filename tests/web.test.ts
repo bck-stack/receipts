@@ -91,7 +91,8 @@ describe("Web UI", () => {
     expect(shareHtml).toContain("Share on X");
     expect(shareHtml).toContain("Copy link");
     expect(shareHtml).toContain("See the data");
-    expect(shareHtml).toContain("Seal: pending — wallet not funded yet.");
+    expect(shareHtml).toContain("Not sealed on Solana: no seal transaction was sent for this check.");
+    expect(shareHtml).not.toContain("wallet not funded");
     expect(shareHtml).toContain("Data by CoinGecko API");
     expect(shareHtml).not.toContain("Data: CoinGecko API · Data by");
     expect(shareHtml).toContain("Data by CoinGecko API");
@@ -113,7 +114,7 @@ describe("Web UI", () => {
 
     expect(inProof).toContain("Bundle SHA-256");
     expect(inProof).toContain("Token mint address");
-    expect(inProof).toContain("Solana Memo");
+    expect(inProof).toContain("Memo text: receipts:v1:");
     expect(inProof).toContain("Verify hash &amp; on-chain memo");
 
     // 1200x630 PNG OG card verification

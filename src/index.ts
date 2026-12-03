@@ -9,13 +9,15 @@ import { extractClaims } from "./claims/extractor.js";
 import { CoinGeckoClient, type X402PaymentHandler } from "./coingecko/client.js";
 import type { CoinGeckoMode } from "./coingecko/types.js";
 import { BudgetExceededError, X402BudgetTracker } from "./solana/budget.js";
-import { sealEvidenceBundleOnSolana, verifyMemoOnChain } from "./solana/memo.js";
-import { loadSolanaKeypair } from "./solana/wallet.js";
+import { sealEvidenceBundleOnSolana, verifyMemoOnChain, type MemoCheckStatus } from "./solana/memo.js";
+import { detectSolanaNetwork, loadSolanaKeypair } from "./solana/wallet.js";
 import { createSolanaX402Handler } from "./solana/x402.js";
 import { createGroupBotState, handleTelegramWebhook, type GroupBotState, type TelegramUpdate } from "./telegram/bot.js";
 import { renderReceiptSvgToPng } from "./web/cardPng.js";
 import {
+  FAVICON_SVG,
   renderHomePage,
+  renderNotFoundPage,
   renderOgSvg,
   renderRecentPage,
   renderSharePage,
@@ -89,7 +91,11 @@ export function createAppHandler(deps: AppDependencies = {}) {
     }
 
     if (request.method === "GET" && url.pathname === "/") {
-      return new Response(renderHomePage(), {
+      const recent = await store.listRecent(3).catch((caught) => {
+        captureError(caught, "index.ts:home-recent", "warning");
+        return [] as EvidenceBundle[];
+      });
+      return new Response(renderHomePage({ recent, sealing: Boolean((env.SOLANA_WALLET_SECRET || "").trim()) }), {
         status: 200,
         headers: { "Content-Type": "text/html; charset=utf-8" },
       });
@@ -289,7 +295,13 @@ export function createAppHandler(deps: AppDependencies = {}) {
           return Response.json({ error: "Unauthorized webhook." }, { status: 401 });
         }
       }
-      const update = (await request.json()) as TelegramUpdate;
+      let update: TelegramUpdate;
+      try {
+        update = (await request.json()) as TelegramUpdate;
+      } catch (caught) {
+        captureError(caught, "index.ts:telegram-body", "warning");
+        return Response.json({ error: "Invalid JSON body." }, { status: 400 });
+      }
       const adminIds = (env.TELEGRAM_ADMIN_IDS || "")
         .split(",")
         .map((s) => Number(s.trim()))
@@ -318,11 +330,15 @@ export function createAppHandler(deps: AppDependencies = {}) {
       const computedSha256 = await computeBundleSha256(bundle);
       const hashValid = computedSha256 === bundle.bundleSha256;
       let memoVerified: boolean | null = null;
+      let memoStatus: MemoCheckStatus | "unsealed" = "unsealed";
       if (bundle.seal.signature) {
+        // Read the seal back from the network it was written to, whatever network new seals use.
+        const configured = (env.SOLANA_RPC_URL || "").trim();
+        const configuredNetwork = configured ? detectSolanaNetwork(configured) : null;
         const rpcUrl =
           bundle.seal.network === "devnet"
-            ? env.SOLANA_RPC_URL || "https://api.devnet.solana.com"
-            : env.SOLANA_MAINNET_RPC_URL || "https://solana-rpc.publicnode.com";
+            ? configuredNetwork === "devnet" ? configured : "https://api.devnet.solana.com"
+            : env.SOLANA_MAINNET_RPC_URL || (configuredNetwork === "mainnet-beta" ? configured : "https://solana-rpc.publicnode.com");
         const onChain = await verifyMemoOnChain({
           signature: bundle.seal.signature,
           expectedMemo: bundle.seal.memo,
@@ -330,11 +346,13 @@ export function createAppHandler(deps: AppDependencies = {}) {
           fetchFn: deps.fetchFn,
         });
         memoVerified = onChain.verified;
+        memoStatus = onChain.status;
       }
       return Response.json({
         id,
         hashValid,
         memoVerified,
+        memoStatus,
         computedSha256,
         bundleSha256: bundle.bundleSha256,
         memo: bundle.seal.memo,
@@ -377,7 +395,7 @@ export function createAppHandler(deps: AppDependencies = {}) {
     const htmlShareMatch = url.pathname.match(/^\/r\/([A-Za-z0-9_-]+)$/);
     if (htmlShareMatch) {
       const bundle = await store.get(htmlShareMatch[1]);
-      if (!bundle) return new Response("Receipt not found", { status: 404 });
+      if (!bundle) return notFound();
       return new Response(renderSharePage(bundle, url.origin), {
         status: 200,
         headers: { "Content-Type": "text/html; charset=utf-8" },
@@ -428,8 +446,26 @@ export function createAppHandler(deps: AppDependencies = {}) {
       });
     }
 
-    return new Response("Receipts Worker ready", { status: 200 });
+    if (request.method === "GET" && url.pathname === "/favicon.ico") {
+      return new Response(FAVICON_SVG, {
+        status: 200,
+        headers: { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" },
+      });
+    }
+
+    if (request.method === "GET" && url.pathname === "/robots.txt") {
+      return new Response("User-agent: *\nAllow: /\n", { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+    }
+
+    return notFound({ unmatched: true });
   };
+}
+
+/** HTML 404. `unmatched` marks paths no route knows, so error reporting groups them into one issue. */
+function notFound(opts: { unmatched?: boolean } = {}): Response {
+  const headers: Record<string, string> = { "Content-Type": "text/html; charset=utf-8" };
+  if (opts.unmatched) headers["X-Route"] = "unmatched";
+  return new Response(renderNotFoundPage(), { status: 404, headers });
 }
 
 const defaultHandler = createAppHandler();

@@ -63,6 +63,26 @@ export function isSentenceGrounded(sentence: string, verdict: ClaimVerdict): boo
   return numbersOk && isDirectionConsistent(sentence, verdict);
 }
 
+function hasNear(pool: number[], n: number): boolean {
+  return pool.some((ref) => Math.abs(n - ref) <= Math.max(1e-6, Math.abs(ref) * 0.015));
+}
+
+/**
+ * The sentence must keep the comparison: it names a number that only the claim has and a number
+ * that only the observation has (when each side has one). "The price change was -3.31%" for a
+ * "+400%" claim is dropped in favour of the template, which always states both.
+ */
+export function keepsComparison(sentence: string, verdict: ClaimVerdict): boolean {
+  const claimed = numbersInText(verdict.claimedDisplay);
+  const observed = numbersInText(verdict.observedDisplay);
+  const claimedOnly = claimed.filter((n) => !hasNear(observed, n));
+  const observedOnly = observed.filter((n) => !hasNear(claimed, n));
+  const nums = numbersInText(sentence);
+  if (claimedOnly.length && !nums.some((n) => hasNear(claimedOnly, n))) return false;
+  if (observedOnly.length && !nums.some((n) => hasNear(observedOnly, n))) return false;
+  return true;
+}
+
 export function buildTemplateSentence(verdict: ClaimVerdict): string {
   const clean = verdict.reason.replace(/^(TRUE|FALSE|MOSTLY TRUE|MISLEADING|UNVERIFIABLE)\s*:\s*/i, "").trim();
   return clean || `Observed ${verdict.observedDisplay} (claimed ${verdict.claimedDisplay}).`;
@@ -92,7 +112,7 @@ export async function summarizeVerdict(
           {
             role: "system",
             content:
-              "Write one plain sentence stating only the observed evidence without repeating the verdict word (like TRUE or FALSE). Always name the period ('now' or '24h'/'1h'/etc.) and reuse only numbers from the provided evidence fields.",
+              "Write one plain sentence that states the observed value and how it compares with the claimed value, for example 'The 24h price change is -3.31%, far below the claimed 400%.' Do not repeat the verdict word (like TRUE or FALSE). Always name the period ('now' or '24h'/'1h'/etc.) and reuse only numbers from the provided evidence fields.",
           },
           {
             role: "user",
@@ -110,7 +130,7 @@ export async function summarizeVerdict(
     if (!res.ok) return fallback;
     const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
     const candidate = (data.choices?.[0]?.message?.content || "").trim();
-    if (!candidate || !isSentenceGrounded(candidate, verdict)) {
+    if (!candidate || !isSentenceGrounded(candidate, verdict) || !keepsComparison(candidate, verdict)) {
       return fallback;
     }
     return candidate;

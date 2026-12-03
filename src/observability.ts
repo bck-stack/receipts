@@ -54,13 +54,15 @@ export function captureError(err: unknown, where: string, level: "error" | "warn
 export function reportResponse(request: Request, response: Response): Response {
   if (response.status >= 400 && Sentry.isInitialized()) {
     const path = new URL(request.url).pathname;
+    // Paths no route knows (typos, scanners) share one issue; the exact path stays in the tag.
+    const route = response.headers.get("X-Route") === "unmatched" ? "(unknown path)" : routeOf(path);
     Sentry.withScope((scope) => {
       scope.setTag("http.method", request.method);
       scope.setTag("http.status_code", String(response.status));
-      scope.setTag("http.path", path);
+      scope.setTag("http.path", path.slice(0, 200));
       scope.setLevel(response.status >= 500 ? "error" : "warning");
-      scope.setFingerprint(["http-response", request.method, routeOf(path), String(response.status)]);
-      Sentry.captureMessage(`${request.method} ${routeOf(path)} -> ${response.status}`);
+      scope.setFingerprint(["http-response", request.method, route, String(response.status)]);
+      Sentry.captureMessage(`${request.method} ${route} -> ${response.status}`);
     });
   }
   return response;

@@ -58,7 +58,7 @@ describe("Receipts spec, Telegram and weekly report features", () => {
 
     const verifyPageRes = await app(new Request("http://localhost/verify"), {});
     expect(verifyPageRes.status).toBe(200);
-    expect(await verifyPageRes.text()).toContain("Verify SHA-256");
+    expect(await verifyPageRes.text()).toContain("Verify receipt");
 
     const cliCheck = await verifyBundleObject(bundle);
     expect(cliCheck.hashValid).toBe(true);

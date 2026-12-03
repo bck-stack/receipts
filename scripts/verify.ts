@@ -1,6 +1,24 @@
 import fs from "node:fs";
 import path from "node:path";
 import { computeBundleSha256, type EvidenceBundle } from "../src/bundle/canonical.js";
+import { verifyMemoOnChain, type MemoCheckStatus } from "../src/solana/memo.js";
+
+/** Public RPCs per network. Run from your own machine, so the check does not depend on the Receipts server. */
+const PUBLIC_RPC: Record<string, string> = {
+  devnet: "https://api.devnet.solana.com",
+  "mainnet-beta": "https://api.mainnet-beta.solana.com",
+};
+
+export async function checkSealOnChain(
+  bundle: EvidenceBundle,
+  opts: { rpcUrl?: string; fetchFn?: typeof fetch } = {}
+): Promise<{ status: MemoCheckStatus | "unsealed"; rpcUrl: string | null; signature: string | null }> {
+  const signature = bundle.seal?.signature || null;
+  if (!signature) return { status: "unsealed", rpcUrl: null, signature };
+  const rpcUrl = opts.rpcUrl || PUBLIC_RPC[bundle.seal.network] || PUBLIC_RPC["mainnet-beta"];
+  const res = await verifyMemoOnChain({ signature, expectedMemo: bundle.seal.memo, rpcUrl, fetchFn: opts.fetchFn });
+  return { status: res.status, rpcUrl, signature };
+}
 
 export async function verifyBundleObject(bundle: EvidenceBundle): Promise<{
   id: string;
@@ -44,16 +62,21 @@ async function loadInputBundle(target: string): Promise<EvidenceBundle> {
 }
 
 async function main() {
-  const target = process.argv[2];
+  const args = process.argv.slice(2);
+  const target = args.find((a) => !a.startsWith("--"));
+  const rpcArg = args.find((a) => a.startsWith("--rpc="));
   if (!target) {
-    console.error("Usage: npm run verify -- <path-to-bundle.json | https://.../r/<id>>");
+    console.error("Usage: npm run verify -- <path-to-bundle.json | https://.../r/<id>> [--rpc=<solana rpc url>] [--offline]");
     process.exitCode = 1;
     return;
   }
   const bundle = await loadInputBundle(target);
   const result = await verifyBundleObject(bundle);
-  console.log(JSON.stringify(result, null, 2));
-  if (!result.hashValid || !result.memoMatchesBundle) {
+  const onChain = args.includes("--offline")
+    ? { status: "skipped" as const }
+    : await checkSealOnChain(bundle, { rpcUrl: rpcArg ? rpcArg.slice("--rpc=".length) : undefined });
+  console.log(JSON.stringify({ ...result, onChain }, null, 2));
+  if (!result.hashValid || !result.memoMatchesBundle || onChain.status === "mismatch") {
     process.exitCode = 1;
   }
 }

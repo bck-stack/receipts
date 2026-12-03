@@ -30,6 +30,6 @@ receipts:v1:<id>:<bundleSha256>
 
 ## 4. Independent Verification
 
-- **CLI:** `npm run verify -- /r/<id>.json` (or URL / local bundle `.json` file)
+- **CLI:** `npm run verify -- <receipt URL | bundle .json file>` recomputes the hash and, for sealed receipts, reads the memo straight from a public Solana RPC of the receipt's network (`--rpc=<url>` to use your own, `--offline` to skip). It exits non-zero on any mismatch.
 - **Web verifier:** Open `/verify`, paste any receipt ID, URL, or raw JSON bundle
-- **HTTP API:** `GET /api/r/<id>/verify` returns `{ hashValid, memoVerified, computedSha256, bundleSha256, memo, signature, network }`
+- **HTTP API:** `GET /api/r/<id>/verify` returns `{ hashValid, memoVerified, memoStatus, computedSha256, bundleSha256, memo, signature, network }`. `memoStatus` is `matched` or `mismatch` when the seal transaction was read, `unsealed` when there is none, and `not_found` or `unreachable` when the RPC could not return it (then `memoVerified` is `null`: nothing is known about the receipt either way).

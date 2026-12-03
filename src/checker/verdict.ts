@@ -72,6 +72,11 @@ function comparatorSymbol(mode: ExtractedClaim["comparator"]): string {
   return "=";
 }
 
+/** "> $100.00M" for "market cap over $100M"; plain value for exact claims. */
+function withComparator(mode: ExtractedClaim["comparator"], text: string): string {
+  return mode && mode !== "eq" ? `${comparatorSymbol(mode)} ${text}` : text;
+}
+
 const POOL_PERIOD_LABELS: Record<string, string> = {
   m5: "5m",
   m15: "15m",
@@ -155,7 +160,7 @@ export function checkSingleClaim(
       return {
         claim,
         verdict: ok ? "TRUE" : "FALSE",
-        claimedDisplay: formatUsd(claim.value),
+        claimedDisplay: withComparator(claim.comparator, formatUsd(claim.value)),
         observedDisplay: formatUsd(obs),
         observedValue: obs,
         reason: numericReason("Price now", obs, claim.value, claim.comparator, ok, formatUsd),
@@ -180,7 +185,7 @@ export function checkSingleClaim(
       return {
         claim,
         verdict: ok ? "TRUE" : "FALSE",
-        claimedDisplay: formatUsd(claim.value),
+        claimedDisplay: withComparator(claim.comparator, formatUsd(claim.value)),
         observedDisplay: formatUsd(obs),
         observedValue: obs,
         reason: numericReason("Market cap now", obs, claim.value, claim.comparator, ok, formatUsd),
@@ -205,7 +210,7 @@ export function checkSingleClaim(
       return {
         claim,
         verdict: ok ? "TRUE" : "FALSE",
-        claimedDisplay: formatUsd(claim.value),
+        claimedDisplay: withComparator(claim.comparator, formatUsd(claim.value)),
         observedDisplay: formatUsd(obs),
         observedValue: obs,
         reason: numericReason("FDV now", obs, claim.value, claim.comparator, ok, formatUsd),
@@ -230,7 +235,7 @@ export function checkSingleClaim(
       return {
         claim,
         verdict: ok ? "TRUE" : "FALSE",
-        claimedDisplay: formatUsd(claim.value),
+        claimedDisplay: withComparator(claim.comparator, formatUsd(claim.value)),
         observedDisplay: formatUsd(obs),
         observedValue: obs,
         reason: numericReason("Liquidity now", obs, claim.value, claim.comparator, ok, formatUsd),
@@ -255,7 +260,7 @@ export function checkSingleClaim(
       return {
         claim,
         verdict: ok ? "TRUE" : "FALSE",
-        claimedDisplay: formatUsd(claim.value),
+        claimedDisplay: withComparator(claim.comparator, formatUsd(claim.value)),
         observedDisplay: formatUsd(obs),
         observedValue: obs,
         reason: numericReason("24h volume", obs, claim.value, claim.comparator, ok, formatUsd),

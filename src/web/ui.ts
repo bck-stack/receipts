@@ -31,18 +31,24 @@ function summarizeVerdictCounts(bundle: EvidenceBundle) {
   return { counts, mismatchCount, total, headline };
 }
 
+/** "2026-12-03 08:31 UTC": receipts are permanent links, so the date is always shown. */
 function formatUtcTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} UTC`;
+  return `${d.toISOString().slice(0, 10)} ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} UTC`;
 }
 
 function verdictDisplayLabel(verdict: string): string {
   return verdict === "UNVERIFIABLE" ? "Can't check" : verdict;
 }
 
+/** Tickers are shown upper-case ($BONK), whatever case the data source uses. */
+function displaySymbol(symbol: string): string {
+  return symbol.trim().toUpperCase();
+}
+
 function renderTokenHeaderHtml(symbol: string, name: string): string {
-  const sym = symbol.trim();
+  const sym = displaySymbol(symbol);
   const nm = name.trim();
   if (!nm || nm.toLowerCase() === sym.toLowerCase()) {
     return `<span class="token-pill">${escapeHtml(sym)}</span>`;
@@ -143,6 +149,8 @@ header.topbar {
 .hero-card.all-true { border-left-color: var(--true-fg); }
 .hero-headline { font-size: 1.45rem; font-weight: 750; margin: 6px 0 10px; letter-spacing: -0.02em; line-height: 1.22; }
 .token-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.token-pill + strong { margin-left: 8px; }
+.token-row > .token-pill + strong { margin-left: 0; }
 .token-pill {
   display: inline-flex;
   align-items: center;
@@ -230,6 +238,16 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 details { margin-top: 8px; }
 summary { cursor: pointer; font-weight: 650; font-size: 0.88rem; color: var(--link); }
 pre { background: #f3f1eb; padding: 11px; border-radius: 6px; overflow-x: auto; font-size: 0.78rem; border: 1px solid var(--border); white-space: pre-wrap; word-break: break-all; }
+.section-h { font-size: 1.08rem; margin: 0 0 10px; letter-spacing: -0.01em; }
+.how-steps { margin: 0; padding-left: 1.3rem; display: grid; gap: 10px; font-size: 0.94rem; }
+.how-steps li::marker { font-weight: 750; }
+.legend { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; margin: 0; font-size: 0.92rem; align-items: baseline; }
+.legend dt { margin: 0; }
+.legend dd { margin: 0; color: var(--ink); }
+.mini-list { list-style: none; margin: 0; padding: 0; }
+.mini-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 9px 0; border-top: 1px solid var(--border); font-size: 0.92rem; }
+.mini-list li:first-child { border-top: 0; padding-top: 0; }
+.mini-list .when { color: var(--muted); margin-left: auto; font-size: 0.84rem; }
 footer { margin-top: 26px; padding-top: 14px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.84rem; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 600px) {
   .wrap { padding: 14px 12px 44px; overflow-x: hidden; }
@@ -237,16 +255,53 @@ footer { margin-top: 26px; padding-top: 14px; border-top: 1px solid var(--border
   .compare-grid { grid-template-columns: 1fr; }
   .compare-val { font-size: 1.12rem; }
   .actions button, .actions .btn-link { padding: 8px 11px; font-size: 0.85rem; }
+  .legend { grid-template-columns: 1fr; gap: 4px; }
+  .legend dd { margin-bottom: 8px; }
+  .mini-list .when { margin-left: 0; width: 100%; }
 }
 `;
 
-export function renderHomePage(): string {
+/** Inline icon so browsers do not request /favicon.ico on every page. */
+export const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#14181f"/><path d="M9 8h14v17l-3.5-2-3.5 2-3.5-2L9 25z" fill="#fff"/><path d="M12 14l3 3 5-6" stroke="#126b3d" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const FAVICON_LINK = `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(FAVICON_SVG)}" />`;
+
+const UNSEALED_NOTE = "Not sealed on Solana: no seal transaction was sent for this check. You can still recheck the receipt's fingerprint under Proof.";
+
+export interface HomePageOptions {
+  /** Most recent receipts, newest first (shown under the form). */
+  recent?: EvidenceBundle[];
+  /** True when a sealing wallet is configured, so new checks are written to Solana. */
+  sealing?: boolean;
+}
+
+function renderRecentMiniHtml(bundles: EvidenceBundle[]): string {
+  if (!bundles.length) return "";
+  const items = bundles
+    .map((b) => {
+      const { headline } = summarizeVerdictCounts(b);
+      return `<li><span class="token-pill">${escapeHtml(displaySymbol(b.token.symbol))}</span><a href="/r/${encodeURIComponent(b.id)}">${escapeHtml(headline)}</a><span class="when">${escapeHtml(formatUtcTime(b.createdAt))}${b.seal.signature ? (b.seal.network === "devnet" ? " · sealed on Solana devnet" : " · sealed on Solana") : ""}</span></li>`;
+    })
+    .join("");
+  return `<section class="card" aria-labelledby="latest-h">
+        <h2 id="latest-h" class="section-h">Latest receipts</h2>
+        <ul class="mini-list">${items}</ul>
+        <p class="sub" style="margin:10px 0 0;"><a href="/recent">All recent checks</a> · <a href="/report">Weekly report</a></p>
+      </section>`;
+}
+
+export function renderHomePage(opts: HomePageOptions = {}): string {
+  const recent = (opts.recent || []).slice(0, 3);
+  const sealStep = opts.sealing
+    ? "All raw CoinGecko responses are fingerprinted into one receipt, and the fingerprint is written to Solana. Anyone can recheck it later and confirm nothing was edited."
+    : "All raw CoinGecko responses are fingerprinted into one receipt with a shareable link. Anyone can recheck the fingerprint on the <a href=\"/verify\">verify page</a> and confirm nothing was edited.";
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Receipts — Fact-Check Solana Token Posts</title>
+  <meta name="description" content="Paste a Solana token post. Receipts checks every number in it against live CoinGecko onchain data and gives you a shareable, hash-verified receipt." />
+  ${FAVICON_LINK}
   <style>${SHARED_CSS}</style>
 </head>
 <body>
@@ -280,10 +335,31 @@ export function renderHomePage(): string {
 
       <div id="status-area" aria-live="polite"></div>
       <section id="result-area" aria-label="Fact-check results"></section>
+
+      ${renderRecentMiniHtml(recent)}
+
+      <section class="card" aria-labelledby="how-h">
+        <h2 id="how-h" class="section-h">How a check works</h2>
+        <ol class="how-steps">
+          <li><strong>Read the post.</strong> Receipts pulls out every claim with a number or a yes/no fact in it: price moves, market cap, FDV, liquidity, 24h volume, holder count, top-wallet share, whether the team can still create tokens or freeze wallets, token age, pool count, exchange listings, all-time high and trending.</li>
+          <li><strong>Check it against CoinGecko.</strong> The token is matched on Solana and each claim is compared with live CoinGecko onchain data using fixed tolerances: ±10% for dollar amounts and counts, ±2 points for percentages, ±2 days for age. The verdict is decided by code, not by a language model.</li>
+          <li><strong>Keep the evidence.</strong> ${sealStep}</li>
+        </ol>
+      </section>
+
+      <section class="card" aria-labelledby="legend-h">
+        <h2 id="legend-h" class="section-h">What the labels mean</h2>
+        <dl class="legend">
+          <dt><span class="badge badge-TRUE">TRUE</span></dt><dd>The number matches CoinGecko within tolerance.</dd>
+          <dt><span class="badge badge-FALSE">FALSE</span></dt><dd>The number is outside tolerance. The card shows the claimed and the actual value side by side.</dd>
+          <dt><span class="badge badge-MISLEADING">MISLEADING</span></dt><dd>The number is real, but for a different time window than the post says, such as a 1-hour move posted as a 24-hour gain.</dd>
+          <dt><span class="badge badge-UNVERIFIABLE">Can't check</span></dt><dd>CoinGecko does not publish it (LP locks, "team is doxxed"). Receipts says so instead of guessing.</dd>
+        </dl>
+      </section>
     </main>
 
     <footer>
-      <span>Every number is checked against live CoinGecko market data; sealed on Solana when funded.</span>
+      <span>Numbers checked against CoinGecko onchain data for Solana tokens. Not financial advice.</span>
       <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">Data by CoinGecko API</a>
     </footer>
   </div>
@@ -302,7 +378,7 @@ export function renderHomePage(): string {
     function fmtUtc(iso) {
       const d = new Date(iso);
       if (isNaN(d.getTime())) return iso;
-      return String(d.getUTCHours()).padStart(2, "0") + ":" + String(d.getUTCMinutes()).padStart(2, "0") + " UTC";
+      return d.toISOString().slice(0, 10) + " " + String(d.getUTCHours()).padStart(2, "0") + ":" + String(d.getUTCMinutes()).padStart(2, "0") + " UTC";
     }
 
     function buildHeadline(verdicts) {
@@ -356,19 +432,19 @@ export function renderHomePage(): string {
       const hasSig = Boolean(b.seal && b.seal.signature && b.seal.explorerUrl);
       const sealHeadline = hasSig
         ? 'This receipt is sealed on Solana (' + esc(b.seal.network) + '): anyone can check it hasn\\'t been changed.'
-        : 'Seal: pending — wallet not funded yet.';
+        : ${JSON.stringify(UNSEALED_NOTE)};
       const sigHtml = hasSig
         ? 'Solana transaction: <a href="' + esc(b.seal.explorerUrl) + '" target="_blank" rel="noreferrer">' + esc(b.seal.signature) + '</a>\\n'
-        : 'Seal status: pending — wallet not funded yet (' + esc(b.seal.network) + ')\\n';
+        : 'Solana seal: not sent for this check\\n';
 
-      const sym = String((b.token && b.token.symbol) || "").trim();
+      const sym = String((b.token && b.token.symbol) || "").trim().toUpperCase();
       const nm = String((b.token && b.token.name) || "").trim();
       const tokenHeader = (!nm || nm.toLowerCase() === sym.toLowerCase())
         ? '<span class="token-pill">' + esc(sym) + '</span>'
         : '<span class="token-pill">' + esc(sym) + '</span><strong>' + esc(nm) + '</strong>';
 
       const shareUrl = window.location.origin + '/r/' + encodeURIComponent(b.id);
-      const xIntent = 'https://twitter.com/intent/tweet?text=' + encodeURIComponent(sum.text + ' (' + b.token.symbol + ') ' + shareUrl);
+      const xIntent = 'https://twitter.com/intent/tweet?text=' + encodeURIComponent(sum.text + ' ($' + sym + ') ' + shareUrl);
 
       resultArea.innerHTML =
         '<div class="card hero-card ' + cls + '">' +
@@ -389,7 +465,7 @@ export function renderHomePage(): string {
           '<details id="proof-section"><summary>Proof' + ((b.costs && b.costs.dataCostUsd > 0) ? ' · ' + esc(costLine) : '') + '</summary>' +
             '<pre class="mono">Token address (mint): ' + esc(b.token.address) + '\\n' +
             'Bundle SHA-256: ' + esc(b.bundleSha256) + '\\n' +
-            'Solana Memo (' + esc(b.seal.network) + '): ' + esc(b.seal.memo) + '\\n' +
+            'Memo text: ' + esc(b.seal.memo) + '\\n' +
             sigHtml + '</pre>' +
             '<p><a href="/r/' + encodeURIComponent(b.id) + '.json">Download raw JSON</a></p>' +
           '</details>' +
@@ -481,7 +557,7 @@ export function renderHomePage(): string {
 export function renderSharePage(bundle: EvidenceBundle, origin: string): string {
   const { counts, mismatchCount, headline } = summarizeVerdictCounts(bundle);
   const heroClass = mismatchCount > 0 ? "has-false" : counts.TRUE > 0 ? "all-true" : "";
-  const title = `${bundle.token.symbol}: ${headline}`;
+  const title = `$${displaySymbol(bundle.token.symbol)}: ${headline}`;
   const hasSeal = Boolean(bundle.seal.signature && bundle.seal.explorerUrl);
   const desc = `${bundle.verdicts.length} claims checked for ${bundle.token.name} against CoinGecko market data${hasSeal ? " and sealed on Solana" : ""}.`;
   const pngOgUrl = `${origin}/r/${encodeURIComponent(bundle.id)}/card.png`;
@@ -538,6 +614,7 @@ export function renderSharePage(bundle: EvidenceBundle, origin: string): string 
   <meta name="twitter:title" content="${escapeHtml(title)}" />
   <meta name="twitter:description" content="${escapeHtml(desc)}" />
   <meta name="twitter:image" content="${escapeHtml(pngOgUrl)}" />
+  ${FAVICON_LINK}
   <style>${SHARED_CSS}</style>
 </head>
 <body>
@@ -578,17 +655,17 @@ export function renderSharePage(bundle: EvidenceBundle, origin: string): string 
         <p class="sub" style="margin:0 0 8px;">${
           hasSeal
             ? `This receipt is sealed on Solana (${escapeHtml(bundle.seal.network)}): anyone can check it hasn't been changed.`
-            : "Seal: pending — wallet not funded yet."
+            : escapeHtml(UNSEALED_NOTE)
         }</p>
         <details id="proof-section">
           <summary>Proof${hasPaidData(bundle) ? ` · ${escapeHtml(renderCostSummary(bundle))}` : ""}</summary>
           <pre class="mono">Token mint address: ${escapeHtml(bundle.token.address)}
 Bundle SHA-256: ${escapeHtml(bundle.bundleSha256)}
-Solana Memo (${escapeHtml(bundle.seal.network)}): ${escapeHtml(bundle.seal.memo)}
+Memo text: ${escapeHtml(bundle.seal.memo)}
 ${
   hasSeal
     ? `Solana seal signature: <a href="${escapeHtml(bundle.seal.explorerUrl!)}" target="_blank" rel="noreferrer">${escapeHtml(bundle.seal.signature!)}</a>`
-    : `Seal: pending — wallet not funded yet (${escapeHtml(bundle.seal.network)})`
+    : `Solana seal: not sent for this check`
 }
 ${x402TxLines ? `\n${x402TxLines}` : ""}</pre>
           <div class="actions">
@@ -651,14 +728,19 @@ ${x402TxLines ? `\n${x402TxLines}` : ""}</pre>
         const r = await fetch("/api/r/" + encodeURIComponent(BUNDLE.id) + "/verify");
         if (r.ok) {
           const j = await r.json();
-          if (j.memoVerified === true) serverMemoMsg = " · On-chain Solana memo matched!";
-          else if (j.memoVerified === false) serverMemoMsg = " · On-chain memo mismatch";
-          else serverMemoMsg = " · No on-chain signature recorded yet";
+          if (j.memoStatus === "matched") serverMemoMsg = " · The memo in the Solana seal transaction matches.";
+          else if (j.memoStatus === "mismatch") serverMemoMsg = " · The Solana seal transaction carries a different memo.";
+          else if (j.memoStatus === "unsealed") serverMemoMsg = " · Not sealed on Solana.";
+          else serverMemoMsg = " · The Solana transaction could not be read right now; open it from the signature link above and compare the memo.";
+        } else {
+          serverMemoMsg = " · The on-chain check is unavailable right now.";
         }
-      } catch {}
+      } catch (_e) {
+        serverMemoMsg = " · The on-chain check is unavailable right now.";
+      }
 
       out.innerHTML = localOk
-        ? '<div class="status-box"><span class="badge badge-TRUE">VERIFIED</span> Recomputed SHA-256 matches sealed memo (' + escHex(hex.slice(0,16)) + '...)' + serverMemoMsg + '</div>'
+        ? '<div class="status-box"><span class="badge badge-TRUE">VERIFIED</span> Recomputed SHA-256 matches the memo text (' + escHex(hex.slice(0,16)) + '...)' + serverMemoMsg + '</div>'
         : '<div class="status-box error">Mismatch: ' + escHex(hex) + '</div>';
     });
     function escHex(s) { return String(s).replace(/[^0-9a-fA-F]/g, ""); }
@@ -694,8 +776,8 @@ export function renderOgSvg(bundle: EvidenceBundle): string {
 
   const tokenLabel =
     bundle.token.name.trim().toLowerCase() === bundle.token.symbol.trim().toLowerCase()
-      ? bundle.token.symbol
-      : `${bundle.token.symbol} (${bundle.token.name})`;
+      ? displaySymbol(bundle.token.symbol)
+      : `${displaySymbol(bundle.token.symbol)} (${bundle.token.name})`;
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
     <rect width="1200" height="630" fill="#f7f5f0" />
@@ -717,7 +799,7 @@ export function renderOgSvg(bundle: EvidenceBundle): string {
     <text x="792" y="210" text-anchor="middle" font-family="Inter, sans-serif" font-size="24" font-weight="700" fill="#3e4756">${counts.UNVERIFIABLE} Can't check</text>
 
     ${claimRows}
-    <text x="64" y="576" font-family="Inter, sans-serif" font-size="17" fill="#525b68">${bundle.seal.signature ? `Sealed on Solana (${escapeHtml(bundle.seal.network)})` : `Seal pending (${escapeHtml(bundle.seal.network)})`} · /r/${escapeHtml(bundle.id)}</text>
+    <text x="64" y="576" font-family="Inter, sans-serif" font-size="17" fill="#525b68">${bundle.seal.signature ? `Sealed on Solana (${escapeHtml(bundle.seal.network)})` : `SHA-256 receipt`} · /r/${escapeHtml(bundle.id)}</text>
     <text x="1136" y="576" text-anchor="end" font-family="Inter, sans-serif" font-size="17" font-weight="700" fill="#525b68">Data by CoinGecko API</text>
   </svg>`;
 }
@@ -750,6 +832,7 @@ export function renderRecentPage(bundles: EvidenceBundle[]): string {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Recent Receipts — Receipts</title>
+  ${FAVICON_LINK}
   <style>${SHARED_CSS}</style>
 </head>
 <body>
@@ -802,6 +885,7 @@ export function renderWeeklyReportPage(report: {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Weekly Receipts Report — Receipts</title>
+  ${FAVICON_LINK}
   <style>
     ${SHARED_CSS}
     table { width: 100%; border-collapse: collapse; margin-top: 8px; }
@@ -859,6 +943,7 @@ export function renderVerifyPage(): string {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Verify Receipt — Receipts</title>
+  ${FAVICON_LINK}
   <style>${SHARED_CSS}</style>
 </head>
 <body>
@@ -866,22 +951,38 @@ export function renderVerifyPage(): string {
     <header class="topbar">
       <div>
         <a href="/" class="brand">Receipts</a>
-        <p class="sub">Standalone client-side verifier for any <code>receipts:v1</code> receipt ID or JSON bundle.</p>
+        <p class="sub">Check that a receipt was not edited after it was made.</p>
       </div>
       <span class="mono" style="font-size:0.84rem;"><a href="/">Home</a> · <a href="/recent">Recent</a> · <a href="/report">Report</a> · Data by CoinGecko API</span>
     </header>
     <main>
       <section class="card">
-        <label for="verify-input">Paste a receipt ID (<code>rcpt_...</code>), receipt URL, or raw <code>.json</code> bundle</label>
+        <label for="verify-input">Paste a receipt ID (<code>rcpt_...</code>), a receipt link, or the raw <code>.json</code> bundle</label>
         <textarea id="verify-input" placeholder="rcpt_... or { &quot;version&quot;: &quot;receipts:v1&quot;, ... }"></textarea>
         <div class="actions">
-          <button id="run-verify" type="button">Verify SHA-256</button>
+          <button id="run-verify" type="button">Verify receipt</button>
         </div>
         <div id="verify-status" aria-live="polite" style="margin-top:12px;"></div>
       </section>
+      <section class="card" aria-labelledby="verify-how-h">
+        <h2 id="verify-how-h" class="section-h">What is checked</h2>
+        <ol class="how-steps">
+          <li>Your browser rebuilds the receipt in canonical JSON (keys sorted, no spaces) and computes its SHA-256. Nothing is sent to a server for this step.</li>
+          <li>The result must equal the <code>bundleSha256</code> stored in the receipt, and the memo text must be <code>receipts:v1:&lt;id&gt;:&lt;sha256&gt;</code>.</li>
+          <li>If the receipt was sealed, the memo is read back from the Solana transaction and compared character by character.</li>
+        </ol>
+        <p class="sub" style="margin:10px 0 0;">The format is open: see <code>docs/RECEIPT-SPEC.md</code> in the source repository.</p>
+      </section>
     </main>
+    <footer>
+      <span>Verification runs in your browser · Data by CoinGecko API</span>
+      <a href="/recent">Recent receipts</a>
+    </footer>
   </div>
   <script>
+    function esc(s) {
+      return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+    }
     function canon(v) {
       if (Array.isArray(v)) return v.map(canon);
       if (v && typeof v === "object") {
@@ -893,37 +994,92 @@ export function renderVerifyPage(): string {
       }
       return v;
     }
-    document.getElementById("run-verify").addEventListener("click", async () => {
+    const btn = document.getElementById("run-verify");
+    btn.addEventListener("click", async () => {
       const raw = document.getElementById("verify-input").value.trim();
       const out = document.getElementById("verify-status");
-      if (!raw) { out.innerHTML = '<div class="status-box error">Paste a receipt ID, URL, or JSON first.</div>'; return; }
+      if (!raw) { out.innerHTML = '<div class="status-box error" role="alert">Paste a receipt ID, link, or JSON first.</div>'; return; }
+      btn.disabled = true;
+      out.innerHTML = '<div class="status-box">Checking...</div>';
       try {
         let bundle;
         if (raw.startsWith("{")) {
           bundle = JSON.parse(raw);
         } else {
           const m = raw.match(/(rcpt_[A-Za-z0-9_-]+)/);
-          const url = /^https?:\\/\\//i.test(raw) ? (raw.endsWith(".json") ? raw : raw.replace(/\\/+$/, "") + ".json") : "/r/" + (m ? m[1] : raw) + ".json";
+          const url = /^https?:\\/\\//i.test(raw) ? (raw.endsWith(".json") ? raw : raw.replace(/\\/+$/, "") + ".json") : "/r/" + encodeURIComponent(m ? m[1] : raw) + ".json";
           const res = await fetch(url);
-          if (!res.ok) throw new Error("Receipt not found (" + res.status + ")");
+          if (!res.ok) throw new Error(res.status === 404 ? "No receipt with that ID was found here." : "Could not load the receipt (HTTP " + res.status + ").");
           bundle = await res.json();
         }
+        if (!bundle || bundle.version !== "receipts:v1") throw new Error("That is not a receipts:v1 bundle.");
         const core = {
           version: bundle.version, id: bundle.id, createdAt: bundle.createdAt, inputPost: bundle.inputPost,
           token: bundle.token, verdicts: bundle.verdicts, sources: bundle.sources, costs: bundle.costs
         };
         const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(canon(core))));
         const hex = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
-        const ok = hex === bundle.bundleSha256;
-        const memoOk = bundle.seal && bundle.seal.memo === "receipts:v1:" + bundle.id + ":" + bundle.bundleSha256;
-        out.innerHTML = ok
-          ? '<div class="status-box"><span class="badge badge-TRUE">VERIFIED</span> Canonical SHA-256 matches (' + hex.slice(0, 16) + '...) · Memo commitment ' + (memoOk ? 'valid' : 'mismatch') + '.</div>'
-          : '<div class="status-box error">SHA-256 mismatch: expected ' + bundle.bundleSha256 + ', computed ' + hex + '</div>';
+        const hashOk = hex === bundle.bundleSha256;
+        const memoOk = Boolean(bundle.seal) && bundle.seal.memo === "receipts:v1:" + bundle.id + ":" + bundle.bundleSha256;
+        const lines = [];
+        lines.push(hashOk
+          ? '<li><span class="badge badge-TRUE">MATCH</span> SHA-256 recomputed in your browser: <span class="mono">' + esc(hex.slice(0, 16)) + '...</span></li>'
+          : '<li><span class="badge badge-FALSE">MISMATCH</span> Stored <span class="mono">' + esc(String(bundle.bundleSha256 || "").slice(0, 16)) + '...</span>, computed <span class="mono">' + esc(hex.slice(0, 16)) + '...</span>. The receipt was changed.</li>');
+        lines.push(memoOk
+          ? '<li><span class="badge badge-TRUE">MATCH</span> Memo text commits to this ID and hash.</li>'
+          : '<li><span class="badge badge-FALSE">MISMATCH</span> Memo text does not match the ID and hash.</li>');
+        const sig = bundle.seal && bundle.seal.signature;
+        if (!sig) {
+          lines.push('<li><span class="badge badge-UNVERIFIABLE">NOT SEALED</span> No Solana transaction was recorded for this receipt.</li>');
+        } else {
+          let chain = null;
+          try {
+            const r = await fetch("/api/r/" + encodeURIComponent(bundle.id) + "/verify");
+            if (r.ok) chain = await r.json();
+          } catch (_e) { chain = null; }
+          const link = bundle.seal.explorerUrl ? ' <a href="' + esc(bundle.seal.explorerUrl) + '" target="_blank" rel="noreferrer">View transaction</a>' : '';
+          if (chain && chain.memoStatus === "matched") lines.push('<li><span class="badge badge-TRUE">ON SOLANA</span> The memo in the seal transaction matches.' + link + '</li>');
+          else if (chain && chain.memoStatus === "mismatch") lines.push('<li><span class="badge badge-FALSE">MISMATCH</span> The seal transaction carries a different memo.' + link + '</li>');
+          else lines.push('<li><span class="badge badge-UNVERIFIABLE">CHECK BY HAND</span> The transaction could not be read from here right now. Open it on the explorer and compare the memo.' + link + '</li>');
+        }
+        const allOk = hashOk && memoOk;
+        out.innerHTML = '<div class="status-box' + (allOk ? '' : ' error') + '"><strong>' + (allOk ? 'Receipt ' + esc(bundle.id) + ' is intact.' : 'Receipt ' + esc(bundle.id) + ' failed verification.') + '</strong><ul class="mini-list" style="margin-top:8px;">' + lines.join("") + '</ul></div>';
       } catch (e) {
-        out.innerHTML = '<div class="status-box error">' + (e && e.message ? e.message : "Invalid receipt") + '</div>';
+        out.innerHTML = '<div class="status-box error" role="alert">' + esc(e && e.message ? e.message : "Invalid receipt") + '</div>';
+      } finally {
+        btn.disabled = false;
       }
     });
   </script>
+</body>
+</html>`;
+}
+
+export function renderNotFoundPage(): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Not found — Receipts</title>
+  <meta name="robots" content="noindex" />
+  ${FAVICON_LINK}
+  <style>${SHARED_CSS}</style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <div><a href="/" class="brand">Receipts</a></div>
+      <span class="mono" style="font-size:0.84rem;"><a href="/recent">Recent</a> · <a href="/report">Report</a> · <a href="/verify">Verify</a></span>
+    </header>
+    <main>
+      <section class="card">
+        <h1 class="hero-headline" style="margin-top:0;">Nothing here</h1>
+        <p style="margin:0 0 12px;">This page or receipt does not exist. Receipt links look like <code>/r/rcpt_…</code>.</p>
+        <div class="actions" style="margin-top:0;"><a class="btn-link" href="/">Check a post</a><a class="btn-link secondary" href="/recent">Recent receipts</a></div>
+      </section>
+    </main>
+  </div>
 </body>
 </html>`;
 }

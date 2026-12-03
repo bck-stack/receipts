@@ -166,13 +166,22 @@ export async function simulateSealMemoOnSolana(params: {
   return { ...sim, recentBlockhash: blockhash };
 }
 
+/**
+ * matched / mismatch: the transaction was read and its memo compared.
+ * not_found: the RPC answered but has no such transaction (wrong network, not confirmed, pruned).
+ * unreachable: the RPC could not be queried. Neither of the last two says anything about the receipt.
+ */
+export type MemoCheckStatus = "matched" | "mismatch" | "not_found" | "unreachable";
+
 export async function verifyMemoOnChain(params: {
   signature: string;
   expectedMemo: string;
   rpcUrl: string;
   fetchFn?: typeof fetch;
-}): Promise<{ verified: boolean; onChainMemo: string | null }> {
+  retryDelayMs?: number;
+}): Promise<{ verified: boolean | null; status: MemoCheckStatus; onChainMemo: string | null }> {
   const fetchFn = params.fetchFn || fetch;
+  const unknown = (status: MemoCheckStatus) => ({ verified: null, status, onChainMemo: null });
   try {
     let payload: {
       result?: {
@@ -198,28 +207,27 @@ export async function verifyMemoOnChain(params: {
           ],
         }),
       });
-      if (!res.ok) return { verified: false, onChainMemo: null };
+      if (!res.ok) {
+        captureError(new Error(`getTransaction HTTP ${res.status}`), "solana/memo.ts:verify-rpc", "warning");
+        return unknown("unreachable");
+      }
       payload = (await res.json()) as typeof payload;
       if (payload.result) break;
-      await new Promise((r) => setTimeout(r, 1500));
+      if (attempt < 4) await new Promise((r) => setTimeout(r, params.retryDelayMs ?? 1500));
     }
-    const instructions = payload.result?.transaction?.message?.instructions || [];
+    if (!payload.result) return unknown("not_found");
+    const instructions = payload.result.transaction?.message?.instructions || [];
     for (const ix of instructions) {
       if (ix.program === "spl-memo" && typeof ix.parsed === "string") {
-        return {
-          verified: ix.parsed === params.expectedMemo,
-          onChainMemo: ix.parsed,
-        };
+        const verified = ix.parsed === params.expectedMemo;
+        return { verified, status: verified ? "matched" : "mismatch", onChainMemo: ix.parsed };
       }
     }
-    const logs = payload.result?.meta?.logMessages || [];
+    const logs = payload.result.meta?.logMessages || [];
     const hit = logs.find((l) => l.includes(params.expectedMemo));
-    return {
-      verified: Boolean(hit),
-      onChainMemo: hit || null,
-    };
+    return { verified: Boolean(hit), status: hit ? "matched" : "mismatch", onChainMemo: hit || null };
   } catch (caught) {
-    captureError(caught, "solana/memo.ts:220", "warning");
-    return { verified: false, onChainMemo: null };
+    captureError(caught, "solana/memo.ts:verify", "warning");
+    return unknown("unreachable");
   }
 }
