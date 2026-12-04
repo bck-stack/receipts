@@ -5,6 +5,7 @@ import { evaluateAllClaims } from "../checker/verdict.js";
 import { extractClaimsDeterministic } from "../claims/extractor.js";
 import { CoinGeckoClient } from "../coingecko/client.js";
 import type { CoinGeckoMode } from "../coingecko/types.js";
+import { captureError } from "../observability.js";
 
 export interface TelegramUpdate {
   update_id: number;
@@ -103,30 +104,57 @@ export async function handleTelegramWebhook(params: {
   params.state.seenMessageKeys.add(dedupeKey);
 
   const fetchFn = params.fetchFn || fetch;
-  const sendReply = async (replyText: string, cardImageUrl?: string) => {
-    if (!params.botToken) return;
-    if (cardImageUrl) {
-      const photoRes = await fetchFn(`https://api.telegram.org/bot${params.botToken}/sendPhoto`, {
+  /**
+   * Calls the Bot API and reads its answer. Telegram reports refusals in the JSON body
+   * (`ok: false`, `description`), so a reply that never arrived is visible in Sentry instead
+   * of vanishing. A group upgraded to a supergroup gets a new chat id; the call is retried there.
+   */
+  const callTelegram = async (method: "sendPhoto" | "sendMessage", payload: Record<string, unknown>) => {
+    const send = async (body: Record<string, unknown>) => {
+      const res = await fetchFn(`https://api.telegram.org/bot${params.botToken}/${method}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          chat_id: chatId,
-          photo: cardImageUrl,
-          caption: replyText,
-          reply_to_message_id: msg.message_id,
-        }),
+        body: JSON.stringify(body),
       });
-      if (photoRes.ok) return;
+      const data = (await res.json().catch(() => null)) as
+        | { ok?: boolean; description?: string; error_code?: number; parameters?: { migrate_to_chat_id?: number } }
+        | null;
+      return { ok: res.ok && data?.ok !== false, data, status: res.status };
+    };
+    let result = await send(payload);
+    const migrateTo = result.data?.parameters?.migrate_to_chat_id;
+    if (!result.ok && migrateTo) {
+      // The reply_to id belongs to the old chat, so the retry is a plain message in the new one.
+      const { reply_to_message_id: _dropped, ...rest } = payload;
+      result = await send({ ...rest, chat_id: migrateTo });
     }
-    await fetchFn(`https://api.telegram.org/bot${params.botToken}/sendMessage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    if (!result.ok) {
+      const reason = result.data?.description ?? `HTTP ${result.status}`;
+      captureError(
+        `Telegram ${method} failed (${result.data?.error_code ?? result.status}): ${reason}`,
+        `telegram/bot.ts:${method}`,
+        method === "sendPhoto" ? "warning" : "error"
+      );
+    }
+    return result.ok;
+  };
+
+  const sendReply = async (replyText: string, cardImageUrl?: string): Promise<boolean> => {
+    if (!params.botToken) return false;
+    if (cardImageUrl) {
+      const sentPhoto = await callTelegram("sendPhoto", {
         chat_id: chatId,
-        text: replyText,
+        photo: cardImageUrl,
+        caption: replyText,
         reply_to_message_id: msg.message_id,
-        disable_web_page_preview: true,
-      }),
+      });
+      if (sentPhoto) return true;
+    }
+    return callTelegram("sendMessage", {
+      chat_id: chatId,
+      text: replyText,
+      reply_to_message_id: msg.message_id,
+      disable_web_page_preview: true,
     });
   };
 
@@ -232,7 +260,7 @@ export async function handleTelegramWebhook(params: {
     verdicts,
     shareUrl: `${params.origin}/r/${bundle.id}`,
   });
-  await sendReply(replyText, `${params.origin}/r/${bundle.id}/card.png`);
+  const delivered = await sendReply(replyText, `${params.origin}/r/${bundle.id}/card.png`);
 
-  return { status: "replied", bundleId: bundle.id, message: replyText };
+  return { status: delivered ? "replied" : "reply_failed", bundleId: bundle.id, message: replyText };
 }
