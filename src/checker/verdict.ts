@@ -93,6 +93,7 @@ function isFullSentence(text: string | null | undefined): boolean {
 }
 
 function formatUsd(n: number): string {
+  if (Math.abs(n) >= 1_000_000_000) return `$${(n / 1_000_000_000).toFixed(2)}B`;
   if (Math.abs(n) >= 1_000_000) return `$${(n / 1_000_000).toFixed(2)}M`;
   if (Math.abs(n) >= 1_000) return `$${(n / 1_000).toFixed(2)}k`;
   if (Math.abs(n) < 0.01 && n !== 0) return `$${n.toPrecision(4)}`;

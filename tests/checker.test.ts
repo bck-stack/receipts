@@ -39,6 +39,16 @@ function makeFixtureClient(): CoinGeckoClient {
 }
 
 describe("Checker", () => {
+  it("writes billions as B, not thousands of millions", async () => {
+    const client = makeFixtureClient();
+    const extracted = extractClaimsDeterministic(`$JUP ${JUP} market cap over $100B`);
+    const snap = await resolveTokenEvidence(client, extracted.tokenQuery, { includeTrending: false });
+    const [v] = evaluateAllClaims(extracted.claims, snap);
+    expect(v.verdict).toBe("FALSE");
+    expect(JSON.stringify(v)).toContain("$100.00B");
+    expect(JSON.stringify(v)).not.toContain("100000.00M");
+  });
+
   it("evaluates JUP claims accurately against real fixtures", async () => {
     const client = makeFixtureClient();
     const post = [
