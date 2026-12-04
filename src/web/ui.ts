@@ -44,7 +44,7 @@ function verdictDisplayLabel(verdict: string): string {
 
 /** Tickers are shown upper-case ($BONK), whatever case the data source uses. */
 function displaySymbol(symbol: string): string {
-  return symbol.trim().toUpperCase();
+  return symbol.trim().replace(/^\$/, "").toUpperCase();
 }
 
 function renderTokenHeaderHtml(symbol: string, name: string): string {
@@ -527,6 +527,7 @@ export function renderHomePage(opts: HomePageOptions = {}): string {
         if (finalBundle) {
           statusArea.innerHTML = "";
           renderBundle(finalBundle);
+          refreshLatest();
         }
       } catch (_err) {
         renderError("Network error while reaching Receipts API. Please retry.");
@@ -534,6 +535,22 @@ export function renderHomePage(opts: HomePageOptions = {}): string {
         clearTimeout(slowTimer);
         submitBtn.disabled = false;
         document.querySelectorAll(".ex-btn").forEach((b) => (b.disabled = false));
+      }
+    }
+
+    // Put the new receipt at the top of the recent list without a reload, using the
+    // server-rendered list so the wording matches the rest of the site.
+    async function refreshLatest() {
+      try {
+        const res = await fetch("/", { cache: "no-store" });
+        if (!res.ok) return;
+        const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+        const fresh = doc.querySelector('section[aria-labelledby="latest-h"]');
+        const current = document.querySelector('section[aria-labelledby="latest-h"]');
+        if (fresh && current) current.replaceWith(fresh);
+        else if (fresh && resultArea) resultArea.after(fresh);
+      } catch (err) {
+        console.warn("Could not refresh latest receipts", err);
       }
     }
 
@@ -679,7 +696,7 @@ ${x402TxLines ? `\n${x402TxLines}` : ""}</pre>
 
     <footer>
       <span>Data by CoinGecko API</span>
-      <span class="mono">${escapeHtml(bundle.createdAt)}</span>
+      <span class="mono">${escapeHtml(formatUtcTime(bundle.createdAt))}</span>
     </footer>
   </div>
 
@@ -869,7 +886,7 @@ export function renderWeeklyReportPage(report: {
   const tokenRows = report.topTokens
     .map(
       (t) =>
-        `<tr><td><strong>${escapeHtml(t.symbol)}</strong></td><td>${t.checks}</td><td>${t.falseOrMisleadingClaims}</td></tr>`
+        `<tr><td><strong>${escapeHtml(displaySymbol(t.symbol))}</strong></td><td>${t.checks}</td><td>${t.falseOrMisleadingClaims}</td></tr>`
     )
     .join("");
   const claimRows = report.commonFalseClaimTypes

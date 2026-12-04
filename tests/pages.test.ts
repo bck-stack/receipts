@@ -104,3 +104,25 @@ describe("Home, 404 and static routes", () => {
     expect(html).not.toContain("'<div class=\"status-box error\">' + (e && e.message");
   });
 });
+
+describe("Display polish", () => {
+  it("writes token symbols one way in the weekly report", async () => {
+    const { renderWeeklyReportPage } = await import("../src/web/ui");
+    const report = {
+      generatedAt: "2026-12-04T17:02:00.000Z",
+      windowDays: 7,
+      totalChecks: 2,
+      totalClaims: 3,
+      verdictBreakdown: { TRUE: 1, FALSE: 2, MISLEADING: 0, UNVERIFIABLE: 0 },
+      topTokens: [
+        { symbol: "$WIF", address: "a", checks: 1, falseOrMisleadingClaims: 1 },
+        { symbol: "Bonk", address: "b", checks: 1, falseOrMisleadingClaims: 1 },
+      ],
+      commonFalseClaimTypes: [],
+    } as any;
+    const html = renderWeeklyReportPage(report);
+    expect(html).toContain("<strong>WIF</strong>");
+    expect(html).toContain("<strong>BONK</strong>");
+    expect(html).not.toContain("$WIF");
+  });
+});
