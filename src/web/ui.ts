@@ -326,7 +326,7 @@ export function renderHomePage(opts: HomePageOptions = {}): string {
           </div>
           <div class="example-row" aria-label="Try an example">
             <span class="example-label">Try an example:</span>
-            <button type="button" class="secondary ex-btn" data-post="$JUP JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN listed on Binance, launched 600 days ago, across 10 DEXes">Mostly true</button>
+            <button type="button" class="secondary ex-btn" data-post="$JUP JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN listed on Binance, market cap over $100M, liquidity over $1M">All true</button>
             <button type="button" class="secondary ex-btn" data-post="$JUP JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN up 300% today, liquidity $500M, top 10 wallets hold under 5%">Mostly false</button>
             <button type="button" class="secondary ex-btn" data-post="$BONK DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263 market cap over $100M, up 400% today, team is fully doxxed">Mixed</button>
           </div>

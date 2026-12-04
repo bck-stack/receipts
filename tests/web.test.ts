@@ -33,7 +33,7 @@ describe("Web UI", () => {
     expect(html).toContain("Data by CoinGecko API");
     expect(html).toContain('for="post-input"');
     expect(html).toContain("Try an example:");
-    expect(html).toContain("Mostly true");
+    expect(html).toContain("All true");
     expect(html).toContain("Mostly false");
     expect(html).toContain("Mixed");
 

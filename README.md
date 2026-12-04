@@ -12,7 +12,7 @@
 
 ## Try it in 2 minutes
 
-- **Without running code:** Open the live link above, click **Mostly true**, **Mostly false**, or **Mixed** under **Try an example**, inspect **See the data**, and open **Proof** at the bottom to verify the SHA-256 hash in your browser.
+- **Without running code:** Open the live link above, click **All true**, **Mostly false**, or **Mixed** under **Try an example**, inspect **See the data**, and open **Proof** at the bottom to verify the SHA-256 hash in your browser.
 - **Run offline with recorded fixtures (no API keys required):**
   ```bash
   git clone https://github.com/bck-stack/receipts.git
