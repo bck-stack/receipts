@@ -126,3 +126,14 @@ describe("Display polish", () => {
     expect(html).not.toContain("$WIF");
   });
 });
+
+describe("HEAD requests", () => {
+  it("answers HEAD like GET, without a body", async () => {
+    const app = createAppHandler({ store: new MemoryBundleStore() });
+    const home = await app(new Request("http://localhost/", { method: "HEAD" }), {} as any);
+    expect(home.status).toBe(200);
+    expect(await home.text()).toBe("");
+    const unknown = await app(new Request("http://localhost/nope", { method: "HEAD" }), {} as any);
+    expect(unknown.status).toBe(404);
+  });
+});

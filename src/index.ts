@@ -212,6 +212,12 @@ async function prepareCoinGecko(
 
 export function createAppHandler(deps: AppDependencies = {}) {
   return async function handleRequest(request: Request, env: Env): Promise<Response> {
+    if (request.method === "HEAD") {
+      // HEAD gets the same status and headers as GET, without a body. Link previewers,
+      // uptime monitors and some wallets send HEAD first; every route used to answer 404.
+      const res = await handleRequest(new Request(request.url, { method: "GET", headers: request.headers }), env);
+      return new Response(null, { status: res.status, statusText: res.statusText, headers: res.headers });
+    }
     const url = new URL(request.url);
     const store = getStore(env, deps);
 
