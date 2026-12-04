@@ -2,6 +2,10 @@
 
 [![CI](https://github.com/bck-stack/receipts/actions/workflows/ci.yml/badge.svg)](https://github.com/bck-stack/receipts/actions/workflows/ci.yml)
 
+Token posts on X and Telegram are full of numbers nobody checks: "liquidity $5M", "top 10 wallets hold under 5%", "up 300% today". Paste one into Receipts and every claim comes back checked against live CoinGecko data, with the claimed and the real number side by side and a receipt anyone can verify on Solana.
+
+![A checked post: claimed vs. actual for each claim, with the CoinGecko data and the Solana seal behind it](docs/screenshots/receipt-desktop.png)
+
 **For the judges**
 
 - Receipts fact-checks Solana token claims from any X or Telegram post against live CoinGecko data, returning `Claimed` vs `Actually` cards (`TRUE`, `FALSE`, `MISLEADING`, `Can't check`) in plain English.
