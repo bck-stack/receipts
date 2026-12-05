@@ -771,7 +771,7 @@ ${x402TxLines ? `\n${x402TxLines}` : ""}</pre>
         costs: BUNDLE.costs,
       };
       const bytes = new TextEncoder().encode(JSON.stringify(canonicalize(core)));
-      setStep("content", "ok", bytes.length + " bytes of canonical JSON, " + BUNDLE.verdicts.length + " claims, " + BUNDLE.sources.length + " data sources.");
+      setStep("content", "ok", bytes.length + " bytes of canonical JSON, " + BUNDLE.verdicts.length + (BUNDLE.verdicts.length === 1 ? " claim, " : " claims, ") + BUNDLE.sources.length + (BUNDLE.sources.length === 1 ? " data source." : " data sources."));
       const digest = await crypto.subtle.digest("SHA-256", bytes);
       const hex = Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2,"0")).join("");
       const hashOk = hex === BUNDLE.bundleSha256;
