@@ -818,6 +818,27 @@ ${x402TxLines ? `\n${x402TxLines}` : ""}</pre>
 </html>`;
 }
 
+/** Reader-facing names for claim types in the weekly report. */
+const CLAIM_TYPE_NAMES: Record<string, string> = {
+  price_change: "Price move",
+  price: "Price",
+  market_cap: "Market cap",
+  fdv: "Fully diluted value",
+  liquidity_usd: "Liquidity",
+  volume_24h: "24h volume",
+  holder_concentration: "Top-wallet share",
+  holders_count: "Holder count",
+  mint_authority: "Can still mint",
+  freeze_authority: "Can still freeze",
+  token_age: "Token age",
+  pool_count: "Pool count",
+  cex_listing: "Exchange listing",
+  ath: "All-time high",
+  trending: "Trending",
+  lp_locked_or_burned: "LP locked or burned",
+  unverifiable: "Can't check",
+};
+
 /** The card's bundled Inter subset has no ≥ or ≤ glyphs; spell them out so the PNG shows no empty box. */
 function cardSafe(text: string): string {
   return text.replace(/≥/g, ">=").replace(/≤/g, "<=");
@@ -984,7 +1005,7 @@ export function renderWeeklyReportPage(report: {
   const claimRows = report.commonFalseClaimTypes
     .map(
       (c) =>
-        `<tr><td><code>${escapeHtml(c.type)}</code></td><td>${c.count}</td><td>${escapeHtml(c.exampleClaim)}</td></tr>`
+        `<tr><td><strong>${escapeHtml(CLAIM_TYPE_NAMES[c.type] || c.type)}</strong></td><td>${c.count}</td><td>${escapeHtml(c.exampleClaim)}</td></tr>`
     )
     .join("");
 
@@ -1004,10 +1025,11 @@ export function renderWeeklyReportPage(report: {
 </head>
 <body>
   <div class="wrap">
-    ${topbar("/report", `Weekly summary grounded strictly in stored receipt bundles (last ${report.windowDays} days).`)}
+    ${topbar("/report")}
     <main>
       <section class="card hero-card">
         <h1 class="hero-headline" style="margin-top:0;">Weekly Receipts Report</h1>
+        <p class="sub">Grounded strictly in stored receipt bundles from the last ${report.windowDays} days.</p>
         <p class="sub">Based on <strong>${report.totalChecks}</strong> stored checks covering <strong>${report.totalClaims}</strong> extracted claims (generated ${escapeHtml(report.generatedAt.slice(0, 16).replace("T", " "))} UTC).</p>
         <div>${renderTallyPillsHtml(report.verdictBreakdown)}</div>
       </section>
@@ -1051,8 +1073,10 @@ export function renderVerifyPage(): string {
 </head>
 <body>
   <div class="wrap">
-    ${topbar("/verify", "Check that a receipt was not edited after it was made.")}
+    ${topbar("/verify")}
     <main>
+      <h1 class="hero-title">Verify a receipt</h1>
+      <p class="hero-lead">Check that a receipt was not edited after it was made. Everything runs in your browser.</p>
       <section class="card">
         <label for="verify-input">Paste a receipt ID (<code>rcpt_...</code>), a receipt link, or the raw <code>.json</code> bundle</label>
         <textarea id="verify-input" placeholder="rcpt_... or { &quot;version&quot;: &quot;receipts:v1&quot;, ... }"></textarea>
