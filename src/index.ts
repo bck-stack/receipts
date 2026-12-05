@@ -499,7 +499,7 @@ export function createAppHandler(deps: AppDependencies = {}) {
     }
 
     if (request.method === "GET" && url.pathname === "/recent") {
-      const recent = await store.listRecent(25);
+      const recent = await store.listRecent(50);
       return new Response(renderRecentPage(recent), {
         status: 200,
         headers: { "Content-Type": "text/html; charset=utf-8" },
@@ -516,6 +516,8 @@ export function createAppHandler(deps: AppDependencies = {}) {
           token: { symbol: b.token.symbol, name: b.token.name, address: b.token.address },
           verdictsCount: b.verdicts.length,
           dataCostUsd: b.costs.dataCostUsd,
+          wrongClaims: b.verdicts.filter((v) => v.verdict === "FALSE" || v.verdict === "MISLEADING").length,
+          seal: { network: b.seal.network, signature: b.seal.signature, explorerUrl: b.seal.explorerUrl },
           url: `/r/${b.id}`,
         })),
       });

@@ -1,4 +1,5 @@
 import type { EvidenceBundle } from "../bundle/canonical.js";
+import { buildWeeklyReport } from "../bundle/report.js";
 
 function escapeHtml(raw: string): string {
   return raw
@@ -244,6 +245,9 @@ pre { background: #f3f1eb; padding: 11px; border-radius: 6px; overflow-x: auto; 
 .legend { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; margin: 0; font-size: 0.92rem; align-items: baseline; }
 .legend dt { margin: 0; }
 .legend dd { margin: 0; color: var(--ink); }
+table.mini { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+table.mini th, table.mini td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--border); }
+table.mini th { color: var(--muted, #525b68); font-size: 0.78rem; text-transform: uppercase; }
 .mini-list { list-style: none; margin: 0; padding: 0; }
 .mini-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 9px 0; border-top: 1px solid var(--border); font-size: 0.92rem; }
 .mini-list li:first-child { border-top: 0; padding-top: 0; }
@@ -821,11 +825,49 @@ export function renderOgSvg(bundle: EvidenceBundle): string {
   </svg>`;
 }
 
-export function renderRecentPage(bundles: EvidenceBundle[]): string {
+function sealLinkHtml(b: EvidenceBundle): string {
+  if (!b.seal.signature || !b.seal.explorerUrl) return `<span class="sub" style="margin:0;">Not sealed</span>`;
+  const label = b.seal.network === "mainnet-beta" ? "Sealed on Solana mainnet" : "Sealed on Solana devnet";
+  return `<a href="${escapeHtml(b.seal.explorerUrl)}" target="_blank" rel="noreferrer">${label} ↗</a>`;
+}
+
+export function renderRecentPage(bundles: EvidenceBundle[], nowMs = Date.now()): string {
+  const report = buildWeeklyReport(bundles, nowMs);
+  const latestByToken = new Map<string, EvidenceBundle>();
+  for (const b of bundles) if (!latestByToken.has(b.token.address)) latestByToken.set(b.token.address, b);
+  const wrongTokens = [...report.topTokens]
+    .filter((t) => t.falseOrMisleadingClaims > 0)
+    .sort((a, b) => b.falseOrMisleadingClaims - a.falseOrMisleadingClaims || b.checks - a.checks)
+    .slice(0, 5);
+  const wrong = report.verdictBreakdown.FALSE + report.verdictBreakdown.MISLEADING;
+  const windowStart = nowMs - 7 * 86_400_000;
+  const sealedMainnet = bundles.filter(
+    (b) => Date.parse(b.createdAt) >= windowStart && b.seal.signature && b.seal.network === "mainnet-beta"
+  ).length;
+  const wrongRows = wrongTokens
+    .map((t) => {
+      const latest = latestByToken.get(t.address);
+      return `<tr><td><span class="token-pill">${escapeHtml(displaySymbol(t.symbol))}</span></td><td class="mono">${t.falseOrMisleadingClaims}</td><td class="mono">${t.checks}</td><td>${latest ? `<a href="/r/${encodeURIComponent(latest.id)}">latest receipt</a>` : ""}</td></tr>`;
+    })
+    .join("");
+  const summary = `<section class="card">
+        <p style="margin:0 0 10px;"><b>Last 7 days</b> (up to the latest ${bundles.length} checks): ${report.totalChecks} checks, ${wrong} of ${report.totalClaims} claims did not match the data, ${sealedMainnet} of them sealed on Solana mainnet.</p>
+        ${
+          wrongRows
+            ? `<h2 style="font-size:1.05rem;margin:6px 0;">Tokens with the most wrong claims</h2>
+        <table class="mini"><thead><tr><th>Token</th><th>Wrong claims</th><th>Checks</th><th></th></tr></thead><tbody>${wrongRows}</tbody></table>`
+            : ""
+        }
+      </section>`;
   const rows = bundles
+    .slice(0, 25)
     .map((b) => {
       const { counts, headline } = summarizeVerdictCounts(b);
       const costText = renderCostSummary(b);
+      const firstWrong = b.verdicts.find((v) => v.verdict === "FALSE" || v.verdict === "MISLEADING") ?? b.verdicts[0];
+      const claimLine = firstWrong
+        ? `<p style="margin:0 0 8px;font-size:0.92rem;">${escapeHtml(firstWrong.verdict)}: claimed <b>${escapeHtml(firstWrong.claimedDisplay)}</b>, data shows <b>${escapeHtml(firstWrong.observedDisplay)}</b></p>`
+        : "";
       return `<article class="card">
         <div class="token-row" style="justify-content:space-between;">
           <div>
@@ -835,7 +877,8 @@ export function renderRecentPage(bundles: EvidenceBundle[]): string {
         </div>
         <h2 style="font-size:1.12rem;margin:10px 0 6px;">${escapeHtml(headline)}</h2>
         <div style="margin-bottom:8px;">${renderTallyPillsHtml(counts)}</div>
-        <p class="sub" style="margin:0 0 10px;">${hasPaidData(b) ? `${escapeHtml(costText)} · ` : ""}Data by CoinGecko API</p>
+        ${claimLine}
+        <p class="sub" style="margin:0 0 10px;">${sealLinkHtml(b)} · ${hasPaidData(b) ? `${escapeHtml(costText)} · ` : ""}Data by CoinGecko API</p>
         <a class="btn-link secondary" href="/r/${encodeURIComponent(b.id)}">Open receipt</a>
       </article>`;
     })
@@ -857,12 +900,13 @@ export function renderRecentPage(bundles: EvidenceBundle[]): string {
     <header class="topbar">
       <div>
         <a href="/" class="brand">Receipts</a>
-        <p class="sub">Recent anonymized token checks (zero usernames stored).</p>
+        <p class="sub">Every public check, newest first, each sealed receipt linked to its Solana transaction. No usernames stored.</p>
       </div>
       <span class="mono" style="font-size:0.84rem;"><a href="/">Home</a> · <a href="/report">Report</a> · <a href="/verify">Verify</a> · Data by CoinGecko API</span>
     </header>
     <main>
       <h1 style="margin-top:0;">Recent Receipts</h1>
+      ${bundles.length ? summary : ""}
       ${rows || empty}
     </main>
     <footer>
