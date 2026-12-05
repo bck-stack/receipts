@@ -319,7 +319,7 @@ export function renderHomePage(opts: HomePageOptions = {}): string {
     <main>
       <section class="card" aria-label="Check claims">
         <form id="check-form">
-          <label for="post-input">Paste a crypto post, token address, or $TICKER with claims</label>
+          <label for="post-input">Paste a crypto post, an X post link, a token address, or $TICKER with claims</label>
           <textarea id="post-input" name="post" placeholder="Example: $JUP up 300% today, liquidity $3.5M, listed on Binance"></textarea>
           <div class="actions">
             <button id="submit-btn" type="submit">Check post</button>

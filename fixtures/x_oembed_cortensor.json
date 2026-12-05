@@ -1,0 +1,17 @@
+{
+  "request_url": "https://publish.x.com/oembed?url=https%3A%2F%2Ftwitter.com%2Fcortensor%2Fstatus%2F2129009723819360458&omit_script=1&dnt=true",
+  "recorded_at": "2026-12-05T08:32:00Z",
+  "body": {
+    "url": "https://x.com/cortensor/status/2129009723819360458",
+    "author_name": "Cortensor",
+    "author_url": "https://x.com/cortensor",
+    "html": "<blockquote class=\"twitter-tweet\" data-dnt=\"true\"><p lang=\"en\" dir=\"ltr\">🛠️ DevLog – Hackathon #5: Another Technical Screening Pass Today<br><br>With Hackathon #5 now at 255 builders and 102 submissions, we are preparing another technical screening pass today to review the newer entries.<br><br>🔹 Current progress<br>- 255 builders participating<br>- 102 builds /… <a href=\"https://t.co/SpmPoMmjhE\">https://t.co/SpmPoMmjhE</a></p>&mdash; Cortensor (@cortensor) <a href=\"https://x.com/cortensor/status/2129009723819360458?ref_src=twsrc%5Etfw\">December 5, 2026</a></blockquote>\n\n",
+    "width": 550,
+    "height": null,
+    "type": "rich",
+    "cache_age": "3153600000",
+    "provider_name": "X",
+    "provider_url": "https://x.com",
+    "version": "1.0"
+  }
+}

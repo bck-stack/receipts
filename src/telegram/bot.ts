@@ -3,6 +3,7 @@ import type { BundleStore } from "../bundle/store.js";
 import { resolveTokenEvidence } from "../checker/resolver.js";
 import { evaluateAllClaims } from "../checker/verdict.js";
 import { extractClaimsDeterministic } from "../claims/extractor.js";
+import { expandXPostLink, findXPostLink, XPostUnavailableError } from "../claims/xpost.js";
 import { CoinGeckoClient } from "../coingecko/client.js";
 import type { CoinGeckoMode } from "../coingecko/types.js";
 import { captureError } from "../observability.js";
@@ -39,6 +40,8 @@ export const TELEGRAM_HELP_TEXT = [
   "",
   "Send me a post about a Solana token, for example:",
   "$BONK has over $10M liquidity and is listed on Binance",
+  "",
+  "Or send the link of a public X post and I read the post for you.",
   "",
   "I reply with what each claim says, what the data shows now, and a link to the full receipt.",
   "In a group, reply to a post with /check.",
@@ -215,6 +218,20 @@ export async function handleTelegramWebhook(params: {
     return { status: "ignored_disabled" };
   }
 
+  let inputPost = targetText;
+  if (findXPostLink(targetText)) {
+    try {
+      const expanded = await expandXPostLink(targetText, fetchFn);
+      targetText = expanded.checkText;
+      inputPost = expanded.inputPost;
+    } catch (err) {
+      if (!(err instanceof XPostUnavailableError)) throw err;
+      // In a group a dead link is not worth a reply; one-to-one or on /check, say why.
+      if (isPrivateChat || explicitCheck) await sendReply(err.message);
+      return { status: "ignored_x_post_unavailable", message: err.message };
+    }
+  }
+
   const extracted = extractClaimsDeterministic(targetText);
   if ((!extracted.tokenQuery.address && !extracted.tokenQuery.ticker) || extracted.claims.length === 0) {
     // In a group, posts without checkable claims are ignored quietly; one-to-one, say why.
@@ -247,7 +264,7 @@ export async function handleTelegramWebhook(params: {
   const id = params.makeId ? params.makeId() : randomReceiptId();
   const built = await buildEvidenceBundle({
     id,
-    inputPost: targetText,
+    inputPost,
     snapshot,
     verdicts,
   });

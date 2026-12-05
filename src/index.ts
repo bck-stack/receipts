@@ -6,6 +6,7 @@ import { resolveTokenEvidence, TokenResolutionError } from "./checker/resolver.j
 import { summarizeVerdict } from "./checker/summarizer.js";
 import { evaluateAllClaims } from "./checker/verdict.js";
 import { extractClaims } from "./claims/extractor.js";
+import { expandXPostLink, XPostUnavailableError } from "./claims/xpost.js";
 import { CoinGeckoClient, type X402PaymentHandler } from "./coingecko/client.js";
 import type { CoinGeckoMode } from "./coingecko/types.js";
 import { DailyAllowance } from "./solana/allowance.js";
@@ -263,7 +264,11 @@ export function createAppHandler(deps: AppDependencies = {}) {
             controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
           let coingecko: Awaited<ReturnType<typeof prepareCoinGecko>> | null = null;
           try {
-            const extracted = await extractClaims(postText, {
+            const expanded = await expandXPostLink(postText, deps.fetchFn);
+            if (expanded.post) {
+              emit({ step: "x_post", message: `Read the X post by @${expanded.post.link.user}.` });
+            }
+            const extracted = await extractClaims(expanded.checkText, {
               openRouterApiKey: env.OPENROUTER_API_KEY,
               openRouterModel: env.OPENROUTER_MODEL,
               fetchFn: deps.fetchFn,
@@ -289,7 +294,7 @@ export function createAppHandler(deps: AppDependencies = {}) {
             emit({ step: "sealing", message: "Hashing evidence bundle..." });
             let bundle = await buildEvidenceBundle({
               id: makeBundleId(),
-              inputPost: postText,
+              inputPost: expanded.inputPost,
               snapshot,
               verdicts,
             });
@@ -297,7 +302,7 @@ export function createAppHandler(deps: AppDependencies = {}) {
             await store.put(bundle);
             emit({ step: "done", bundle });
           } catch (err) {
-            captureError(err, "index.ts:174", "warning");
+            if (!(err instanceof XPostUnavailableError)) captureError(err, "index.ts:174", "warning");
             emit({
               step: "error",
               error: err instanceof Error ? err.message : "Unable to check post right now.",
@@ -326,7 +331,8 @@ export function createAppHandler(deps: AppDependencies = {}) {
           return Response.json({ error: "Please paste a crypto post or token address." }, { status: 400 });
         }
 
-        const extracted = await extractClaims(postText, {
+        const expanded = await expandXPostLink(postText, deps.fetchFn);
+        const extracted = await extractClaims(expanded.checkText, {
           openRouterApiKey: env.OPENROUTER_API_KEY,
           openRouterModel: env.OPENROUTER_MODEL,
           fetchFn: deps.fetchFn,
@@ -349,7 +355,7 @@ export function createAppHandler(deps: AppDependencies = {}) {
 
         let bundle = await buildEvidenceBundle({
           id: makeBundleId(),
-          inputPost: postText,
+          inputPost: expanded.inputPost,
           snapshot,
           verdicts,
         });
@@ -357,6 +363,9 @@ export function createAppHandler(deps: AppDependencies = {}) {
         await store.put(bundle);
         return Response.json(bundle, { status: 200 });
       } catch (err) {
+        if (err instanceof XPostUnavailableError) {
+          return Response.json({ error: err.message, code: "X_POST_UNAVAILABLE" }, { status: 422 });
+        }
         captureError(err, "index.ts:262", "warning");
         if (err instanceof BudgetExceededError) {
           return Response.json({ error: err.message, code: "BUDGET_EXCEEDED" }, { status: 402 });
