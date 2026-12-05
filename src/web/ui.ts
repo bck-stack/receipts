@@ -124,26 +124,27 @@ a:focus-visible, button:focus-visible, textarea:focus-visible, input:focus-visib
   outline: 3px solid var(--link);
   outline-offset: 2px;
 }
-.wrap { max-width: 840px; margin: 0 auto; padding: 20px 16px 52px; }
-header.topbar {
-  border-bottom: 2px solid var(--ink);
-  padding-bottom: 12px;
-  margin-bottom: 20px;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 10px;
-}
-.brand { font-size: 1.4rem; font-weight: 750; letter-spacing: -0.02em; margin: 0; color: var(--ink); text-decoration: none; }
+.wrap { max-width: 840px; margin: 0 auto; padding: 20px 20px 56px; }
+header.topbar { margin-bottom: 26px; }
+.topbar-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; font-size: 1.15rem; font-weight: 800; letter-spacing: -0.01em; margin: 0; color: var(--ink); text-decoration: none; }
+.brand-mark { width: 30px; height: 30px; border-radius: 8px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314181f'/%3E%3Cpath d='M9 8h14v17l-3.5-2-3.5 2-3.5-2L9 25z' fill='%23fff'/%3E%3Cpath d='M12 14l3 3 5-6' stroke='%23126b3d' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / cover; }
+.topnav { display: flex; flex-wrap: wrap; gap: 4px; }
+.topnav a { color: var(--muted); text-decoration: none; font-size: 0.92rem; font-weight: 600; padding: 6px 12px; border-radius: 999px; }
+.topnav a:hover { background: #ebe8df; color: var(--ink); }
+.topnav a[aria-current="page"] { background: var(--ink); color: #fff; }
 .sub { color: var(--muted); font-size: 0.94rem; margin: 4px 0 0; }
+.topbar .sub { font-size: 0.98rem; margin-top: 14px; }
+.hero-title { font-size: clamp(1.7rem, 4.6vw, 2.4rem); line-height: 1.12; letter-spacing: -0.03em; margin: 0 0 10px; }
+.hero-lead { color: var(--muted); font-size: 1.05rem; margin: 0 0 22px; max-width: 640px; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 18px;
-  margin-bottom: 16px;
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(20,24,31,0.05), 0 8px 28px rgba(20,24,31,0.06);
+  padding: clamp(18px, 3vw, 24px);
+  margin-bottom: 18px;
 }
 .hero-card { border-left: 5px solid var(--ink); }
 .hero-card.has-false { border-left-color: var(--false-fg); }
@@ -165,19 +166,24 @@ header.topbar {
 }
 label { display: block; font-weight: 650; margin-bottom: 8px; }
 textarea {
-  width: 100%; min-height: 104px; padding: 12px; font: inherit;
-  border: 1px solid #9aa1ac; border-radius: 8px; background: #fff; color: var(--ink);
+  width: 100%; min-height: 120px; padding: 14px; font: inherit; font-size: 1rem; line-height: 1.5;
+  border: 1px solid #c9c3b6; border-radius: 12px; background: #fff; color: var(--ink); resize: vertical;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
+textarea:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px rgba(20,24,31,0.12); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
 button, .btn-link {
-  display: inline-block;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   background: var(--accent); color: #fff; border: 1px solid var(--accent);
-  border-radius: 7px; padding: 9px 14px; font: inherit; font-size: 0.9rem; font-weight: 650;
-  cursor: pointer; text-decoration: none;
+  border-radius: 10px; padding: 10px 16px; font: inherit; font-size: 0.92rem; font-weight: 650;
+  cursor: pointer; text-decoration: none; transition: background 0.15s ease, border-color 0.15s ease;
 }
+button:hover, .btn-link:hover { background: #2a303a; border-color: #2a303a; }
 button.secondary, .btn-link.secondary {
-  background: #fff; color: var(--ink); border-color: #b7b1a3;
+  background: #fff; color: var(--ink); border-color: #c9c3b6;
 }
+button.secondary:hover, .btn-link.secondary:hover { background: #f3f1ec; border-color: #a9a294; }
+button.big { padding: 13px 22px; font-size: 1rem; border-radius: 12px; }
 button:disabled { opacity: 0.55; cursor: not-allowed; }
 .example-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
 .example-label { font-size: 0.85rem; font-weight: 650; color: var(--muted); }
@@ -195,8 +201,9 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .claim-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 16px;
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(20,24,31,0.04);
+  padding: 18px;
   margin-bottom: 12px;
 }
 .claim-quote {
@@ -273,6 +280,27 @@ footer { margin-top: 26px; padding-top: 14px; border-top: 1px solid var(--border
 }
 `;
 
+const NAV: Array<[string, string]> = [
+  ["/", "Check a post"],
+  ["/recent", "Recent"],
+  ["/report", "Report"],
+  ["/verify", "Verify"],
+];
+
+/** Brand and navigation shown at the top of every page; `current` marks the open page. */
+function topbar(current: string, sub = ""): string {
+  const links = NAV.map(
+    ([href, label]) => `<a href="${href}"${href === current ? ' aria-current="page"' : ""}>${label}</a>`
+  ).join("");
+  return `<header class="topbar">
+      <div class="topbar-row">
+        <a href="/" class="brand"><span class="brand-mark" aria-hidden="true"></span>Receipts</a>
+        <nav class="topnav" aria-label="Receipts">${links}</nav>
+      </div>
+      ${sub ? `<p class="sub">${sub}</p>` : ""}
+    </header>`;
+}
+
 /** Inline icon so browsers do not request /favicon.ico on every page. */
 export const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#14181f"/><path d="M9 8h14v17l-3.5-2-3.5 2-3.5-2L9 25z" fill="#fff"/><path d="M12 14l3 3 5-6" stroke="#126b3d" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const FAVICON_LINK = `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(FAVICON_SVG)}" />`;
@@ -318,23 +346,17 @@ export function renderHomePage(opts: HomePageOptions = {}): string {
 </head>
 <body>
   <div class="wrap">
-    <header class="topbar">
-      <div>
-        <a href="/" class="brand">Receipts</a>
-        <p class="sub">Fact-check any Solana coin post against live CoinGecko numbers in seconds.</p>
-      </div>
-      <span class="mono" style="font-size:0.84rem;">
-        <a href="/recent">Recent</a> · <a href="/report">Report</a> · <a href="/verify">Verify</a> · Data by CoinGecko API
-      </span>
-    </header>
+    ${topbar("/")}
 
     <main>
+      <h1 class="hero-title">Is that coin post true?</h1>
+      <p class="hero-lead">Fact-check any Solana coin post against live CoinGecko numbers in seconds. Every verdict comes with the data behind it and a receipt sealed on Solana.</p>
       <section class="card" aria-label="Check claims">
         <form id="check-form">
           <label for="post-input">Paste a crypto post, an X post link, a token address, or $TICKER with claims</label>
           <textarea id="post-input" name="post" placeholder="Example: $JUP up 300% today, liquidity $3.5M, listed on Binance"></textarea>
           <div class="actions">
-            <button id="submit-btn" type="submit">Check post</button>
+            <button id="submit-btn" type="submit" class="big">Check post</button>
           </div>
           <div class="example-row" aria-label="Try an example">
             <span class="example-label">Try an example:</span>
@@ -648,17 +670,7 @@ export function renderSharePage(bundle: EvidenceBundle, origin: string): string 
 </head>
 <body>
   <div class="wrap">
-    <header class="topbar">
-      <div>
-        <a href="/" class="brand">Receipts</a>
-      </div>
-      <div style="font-size:0.9rem;display:flex;gap:12px;flex-wrap:wrap;">
-        <a href="/recent">Recent</a>
-        <a href="/report">Report</a>
-        <a href="/verify">Verify</a>
-        <a href="/">Check another post</a>
-      </div>
-    </header>
+    ${topbar("")}
 
     <main>
       <section class="card hero-card ${heroClass}" aria-label="Verdict summary">
@@ -806,6 +818,11 @@ ${x402TxLines ? `\n${x402TxLines}` : ""}</pre>
 </html>`;
 }
 
+/** The card's bundled Inter subset has no ≥ or ≤ glyphs; spell them out so the PNG shows no empty box. */
+function cardSafe(text: string): string {
+  return text.replace(/≥/g, ">=").replace(/≤/g, "<=");
+}
+
 export function renderOgSvg(bundle: EvidenceBundle): string {
   const { counts, headline } = summarizeVerdictCounts(bundle);
   const topClaims = bundle.verdicts.slice(0, 2);
@@ -826,7 +843,7 @@ export function renderOgSvg(bundle: EvidenceBundle): string {
         <rect x="82" y="${y + 22}" width="132" height="36" rx="18" fill="${badgeBg}" />
         <text x="148" y="${y + 46}" text-anchor="middle" font-family="Inter, sans-serif" font-size="16" font-weight="700" fill="#ffffff">${escapeHtml(verdictDisplayLabel(v.verdict))}</text>
         <text x="234" y="${y + 34}" font-family="Inter, sans-serif" font-size="20" font-weight="700" fill="#14181f">"${escapeHtml(snippet)}"</text>
-        <text x="234" y="${y + 66}" font-family="Inter, sans-serif" font-size="19" fill="#525b68">Claimed: ${escapeHtml(v.claimedDisplay)}  ->  Actually: ${escapeHtml(v.observedDisplay)}</text>
+        <text x="234" y="${y + 66}" font-family="Inter, sans-serif" font-size="19" fill="#525b68">Claimed: ${escapeHtml(cardSafe(v.claimedDisplay))}  ->  Actually: ${escapeHtml(cardSafe(v.observedDisplay))}</text>
       `;
     })
     .join("");
@@ -933,15 +950,10 @@ export function renderRecentPage(bundles: EvidenceBundle[], nowMs = Date.now()):
 </head>
 <body>
   <div class="wrap">
-    <header class="topbar">
-      <div>
-        <a href="/" class="brand">Receipts</a>
-        <p class="sub">Every public check, newest first, each sealed receipt linked to its Solana transaction. No usernames stored.</p>
-      </div>
-      <span class="mono" style="font-size:0.84rem;"><a href="/">Home</a> · <a href="/report">Report</a> · <a href="/verify">Verify</a> · Data by CoinGecko API</span>
-    </header>
+    ${topbar("/recent")}
     <main>
-      <h1 style="margin-top:0;">Recent Receipts</h1>
+      <h1 class="hero-title">Recent Receipts</h1>
+      <p class="hero-lead">Every public check, newest first, each sealed receipt linked to its Solana transaction. No usernames stored.</p>
       ${bundles.length ? summary : ""}
       ${rows || empty}
     </main>
@@ -992,13 +1004,7 @@ export function renderWeeklyReportPage(report: {
 </head>
 <body>
   <div class="wrap">
-    <header class="topbar">
-      <div>
-        <a href="/" class="brand">Receipts</a>
-        <p class="sub">Weekly summary grounded strictly in stored receipt bundles (last ${report.windowDays} days).</p>
-      </div>
-      <span class="mono" style="font-size:0.84rem;"><a href="/">Home</a> · <a href="/recent">Recent</a> · <a href="/verify">Verify</a> · Data by CoinGecko API</span>
-    </header>
+    ${topbar("/report", `Weekly summary grounded strictly in stored receipt bundles (last ${report.windowDays} days).`)}
     <main>
       <section class="card hero-card">
         <h1 class="hero-headline" style="margin-top:0;">Weekly Receipts Report</h1>
@@ -1045,13 +1051,7 @@ export function renderVerifyPage(): string {
 </head>
 <body>
   <div class="wrap">
-    <header class="topbar">
-      <div>
-        <a href="/" class="brand">Receipts</a>
-        <p class="sub">Check that a receipt was not edited after it was made.</p>
-      </div>
-      <span class="mono" style="font-size:0.84rem;"><a href="/">Home</a> · <a href="/recent">Recent</a> · <a href="/report">Report</a> · Data by CoinGecko API</span>
-    </header>
+    ${topbar("/verify", "Check that a receipt was not edited after it was made.")}
     <main>
       <section class="card">
         <label for="verify-input">Paste a receipt ID (<code>rcpt_...</code>), a receipt link, or the raw <code>.json</code> bundle</label>
@@ -1165,10 +1165,7 @@ export function renderNotFoundPage(): string {
 </head>
 <body>
   <div class="wrap">
-    <header class="topbar">
-      <div><a href="/" class="brand">Receipts</a></div>
-      <span class="mono" style="font-size:0.84rem;"><a href="/recent">Recent</a> · <a href="/report">Report</a> · <a href="/verify">Verify</a></span>
-    </header>
+    ${topbar("")}
     <main>
       <section class="card">
         <h1 class="hero-headline" style="margin-top:0;">Nothing here</h1>

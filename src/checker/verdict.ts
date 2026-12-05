@@ -66,9 +66,9 @@ function numericReason(
 
 function comparatorSymbol(mode: ExtractedClaim["comparator"]): string {
   if (mode === "gt") return ">";
-  if (mode === "gte") return ">=";
+  if (mode === "gte") return "≥";
   if (mode === "lt") return "<";
-  if (mode === "lte") return "<=";
+  if (mode === "lte") return "≤";
   return "=";
 }
 

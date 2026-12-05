@@ -40,7 +40,7 @@ describe("Claimed value and summary keep the comparison", () => {
   it("shows the comparator on dollar claims (over / under)", async () => {
     const [over] = await verdictsFor(`$JUP ${JUP} market cap over $100M`);
     expect(over.claim.type).toBe("market_cap");
-    expect(over.claimedDisplay).toBe(">= $100.00M");
+    expect(over.claimedDisplay).toBe("≥ $100.00M");
     const [exact] = await verdictsFor(`$JUP ${JUP} liquidity $3.5M`);
     expect(exact.claimedDisplay).toBe("$3.50M");
   });
