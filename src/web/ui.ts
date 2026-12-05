@@ -245,6 +245,14 @@ pre { background: #f3f1eb; padding: 11px; border-radius: 6px; overflow-x: auto; 
 .legend { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; margin: 0; font-size: 0.92rem; align-items: baseline; }
 .legend dt { margin: 0; }
 .legend dd { margin: 0; color: var(--ink); }
+.vsteps { list-style: none; margin: 0 0 12px; padding: 0; }
+.vsteps li { display: flex; gap: 12px; align-items: flex-start; padding: 9px 0; border-top: 1px solid var(--border); }
+.vsteps li:first-child { border-top: 0; }
+.vsteps .vicon { flex: 0 0 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; background: #eef0f3; color: #525b68; }
+.vsteps li.run .vicon { background: #fff4d6; color: #8a5a00; }
+.vsteps li.ok .vicon { background: #dcf3e6; color: #11633a; }
+.vsteps li.bad .vicon { background: #fde2e2; color: #9b1c1c; }
+.vsteps .vdetail { font-size: 0.86rem; color: #525b68; word-break: break-all; margin-top: 2px; }
 table.mini { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 table.mini th, table.mini td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--border); }
 table.mini th { color: var(--muted, #525b68); font-size: 0.78rem; text-transform: uppercase; }
@@ -672,14 +680,32 @@ export function renderSharePage(bundle: EvidenceBundle, origin: string): string 
         ${claimsHtml}
       </section>
 
-      <section class="card" aria-label="Cryptographic proof">
+      <section class="card" aria-label="Cryptographic proof" id="verify-card">
         <p class="sub" style="margin:0 0 8px;">${
           hasSeal
             ? `This receipt is sealed on Solana (${escapeHtml(bundle.seal.network)}): anyone can check it hasn't been changed.`
             : escapeHtml(UNSEALED_NOTE)
         }</p>
         <details id="proof-section">
-          <summary>Proof${hasPaidData(bundle) ? ` · ${escapeHtml(renderCostSummary(bundle))}` : ""}</summary>
+        <summary>Proof: check it yourself, step by step${hasPaidData(bundle) ? ` · ${escapeHtml(renderCostSummary(bundle))}` : ""}</summary>
+        <p class="sub" style="margin:8px 0;">Your browser recomputes the fingerprint; the seal is read back from Solana.</p>
+        <ol class="vsteps" id="vsteps">
+          <li data-step="content"><span class="vicon">1</span><div><b>Receipt content</b><div class="vdetail">The post, the token, every claim, every data point and its source, in a fixed order.</div></div></li>
+          <li data-step="hash"><span class="vicon">2</span><div><b>SHA-256 fingerprint</b><div class="vdetail mono">Stored: ${escapeHtml(bundle.bundleSha256.slice(0, 16))}…</div></div></li>
+          <li data-step="chain"><span class="vicon">3</span><div><b>Memo in the Solana transaction</b><div class="vdetail">${
+            hasSeal
+              ? `<a href="${escapeHtml(bundle.seal.explorerUrl!)}" target="_blank" rel="noreferrer">${escapeHtml(bundle.seal.signature!.slice(0, 12))}… ↗</a>`
+              : "Not sealed"
+          }</div></div></li>
+          <li data-step="match"><span class="vicon">4</span><div><b>Match</b><div class="vdetail">The memo must name this receipt and carry the same fingerprint.</div></div></li>
+        </ol>
+        <div class="actions">
+          <button id="verify-btn" type="button">Verify hash &amp; on-chain memo</button>
+          <a class="btn-link secondary" href="/r/${encodeURIComponent(bundle.id)}.json">Download raw JSON</a>
+        </div>
+        <div id="verify-out" aria-live="polite" style="margin-top:10px;"></div>
+        <details style="margin-top:10px;">
+          <summary>Raw proof</summary>
           <pre class="mono">Token mint address: ${escapeHtml(bundle.token.address)}
 Bundle SHA-256: ${escapeHtml(bundle.bundleSha256)}
 Memo text: ${escapeHtml(bundle.seal.memo)}
@@ -689,11 +715,7 @@ ${
     : `Solana seal: not sent for this check`
 }
 ${x402TxLines ? `\n${x402TxLines}` : ""}</pre>
-          <div class="actions">
-            <button id="verify-btn" type="button">Verify hash &amp; on-chain memo</button>
-            <a class="btn-link secondary" href="/r/${encodeURIComponent(bundle.id)}.json">Download raw JSON</a>
-          </div>
-          <div id="verify-out" aria-live="polite" style="margin-top:10px;"></div>
+        </details>
         </details>
       </section>
     </main>
@@ -726,9 +748,18 @@ ${x402TxLines ? `\n${x402TxLines}` : ""}</pre>
       return v;
     }
 
+    function setStep(name, state, detail) {
+      const li = document.querySelector('#vsteps li[data-step="' + name + '"]');
+      if (!li) return;
+      li.className = state;
+      const icon = li.querySelector(".vicon");
+      icon.textContent = state === "ok" ? "✓" : state === "bad" ? "✗" : state === "skip" ? "–" : "…";
+      if (detail !== undefined) li.querySelector(".vdetail").textContent = detail;
+    }
     document.getElementById("verify-btn").addEventListener("click", async () => {
       const out = document.getElementById("verify-out");
-      out.innerHTML = '<div class="status-box">Checking local SHA-256 and Solana memo...</div>';
+      out.innerHTML = "";
+      ["content", "hash", "chain", "match"].forEach((n) => setStep(n, "run"));
       const core = {
         version: BUNDLE.version,
         id: BUNDLE.id,
@@ -740,29 +771,34 @@ ${x402TxLines ? `\n${x402TxLines}` : ""}</pre>
         costs: BUNDLE.costs,
       };
       const bytes = new TextEncoder().encode(JSON.stringify(canonicalize(core)));
+      setStep("content", "ok", bytes.length + " bytes of canonical JSON, " + BUNDLE.verdicts.length + " claims, " + BUNDLE.sources.length + " data sources.");
       const digest = await crypto.subtle.digest("SHA-256", bytes);
       const hex = Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2,"0")).join("");
-      const localOk = hex === BUNDLE.bundleSha256 && BUNDLE.seal.memo.endsWith(":" + hex);
-
-      let serverMemoMsg = "";
+      const hashOk = hex === BUNDLE.bundleSha256;
+      setStep("hash", hashOk ? "ok" : "bad", (hashOk ? "Your browser got " : "Your browser got a different value: ") + hex);
+      if (!BUNDLE.seal.signature) {
+        setStep("chain", "skip", "This receipt was not sealed on Solana.");
+        setStep("match", hashOk ? "skip" : "bad", hashOk ? "Only the fingerprint can be checked." : "The content was changed after it was hashed.");
+        return;
+      }
+      let j = null;
       try {
         const r = await fetch("/api/r/" + encodeURIComponent(BUNDLE.id) + "/verify");
-        if (r.ok) {
-          const j = await r.json();
-          if (j.memoStatus === "matched") serverMemoMsg = " · The memo in the Solana seal transaction matches.";
-          else if (j.memoStatus === "mismatch") serverMemoMsg = " · The Solana seal transaction carries a different memo.";
-          else if (j.memoStatus === "unsealed") serverMemoMsg = " · Not sealed on Solana.";
-          else serverMemoMsg = " · The Solana transaction could not be read right now; open it from the signature link above and compare the memo.";
-        } else {
-          serverMemoMsg = " · The on-chain check is unavailable right now.";
-        }
-      } catch (_e) {
-        serverMemoMsg = " · The on-chain check is unavailable right now.";
+        if (r.ok) j = await r.json();
+      } catch (_e) {}
+      if (!j || !j.onChainMemo) {
+        const why = j && j.memoStatus === "not_found" ? "The transaction was not found on " + BUNDLE.seal.network + "." : "Solana could not be read right now; open the transaction link and compare its memo by hand.";
+        setStep("chain", "bad", why);
+        setStep("match", "skip", "Waiting for the on-chain memo.");
+        return;
       }
-
-      out.innerHTML = localOk
-        ? '<div class="status-box"><span class="badge badge-TRUE">VERIFIED</span> Recomputed SHA-256 matches the memo text (' + escHex(hex.slice(0,16)) + '...)' + serverMemoMsg + '</div>'
-        : '<div class="status-box error">Mismatch: ' + escHex(hex) + '</div>';
+      setStep("chain", "ok", j.onChainMemo);
+      const expected = "receipts:v1:" + BUNDLE.id + ":" + hex;
+      const matchOk = hashOk && j.onChainMemo === expected;
+      setStep("match", matchOk ? "ok" : "bad", matchOk ? "The chain holds this exact receipt. Changing one character would change the fingerprint." : "The memo on chain does not match this content.");
+      out.innerHTML = matchOk
+        ? '<div class="status-box"><span class="badge badge-TRUE">VERIFIED</span> Content, fingerprint and Solana memo agree.</div>'
+        : '<div class="status-box error">Not verified: see the step marked ✗.</div>';
     });
     function escHex(s) { return String(s).replace(/[^0-9a-fA-F]/g, ""); }
   </script>

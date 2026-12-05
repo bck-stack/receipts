@@ -146,3 +146,37 @@ describe("X post links", () => {
     expect(replies.some((r) => r.includes("not public"))).toBe(true);
   });
 });
+
+describe("Receipt proof steps", () => {
+  it("returns the memo read from the chain so the page can show each step", async () => {
+    const store = new MemoryBundleStore();
+    const app = createAppHandler({ store, fetchFn: coingeckoAndX({ status: 200, body: CLAIM_OEMBED }) });
+    const res = await app(
+      new Request("http://localhost/api/check", { method: "POST", body: JSON.stringify({ post: `$JUP ${JUP} liquidity $3.5M` }) }),
+      { COINGECKO_API_KEY: "k", COINGECKO_API_MODE: "pro" }
+    );
+    const bundle = (await res.json()) as { id: string };
+    const stored = await store.get(bundle.id);
+    await store.put({
+      ...stored!,
+      seal: { ...stored!.seal, signature: "5Sig", network: "mainnet-beta", explorerUrl: "https://explorer.solana.com/tx/5Sig" },
+    });
+    const rpc: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          result: { transaction: { message: { instructions: [{ program: "spl-memo", parsed: stored!.seal.memo }] } } },
+        }),
+        { status: 200 }
+      );
+    const verifyApp = createAppHandler({ store, fetchFn: rpc });
+    const v = (await (await verifyApp(new Request(`http://localhost/api/r/${bundle.id}/verify`), {})).json()) as Record<string, unknown>;
+    expect(v.memoStatus).toBe("matched");
+    expect(v.onChainMemo).toBe(stored!.seal.memo);
+    expect(v.explorerUrl).toBe("https://explorer.solana.com/tx/5Sig");
+
+    const page = await (await verifyApp(new Request(`http://localhost/r/${bundle.id}`), {})).text();
+    for (const step of ['data-step="content"', 'data-step="hash"', 'data-step="chain"', 'data-step="match"']) {
+      expect(page).toContain(step);
+    }
+  });
+});

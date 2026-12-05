@@ -427,6 +427,7 @@ export function createAppHandler(deps: AppDependencies = {}) {
       const hashValid = computedSha256 === bundle.bundleSha256;
       let memoVerified: boolean | null = null;
       let memoStatus: MemoCheckStatus | "unsealed" = "unsealed";
+      let onChainMemo: string | null = null;
       if (bundle.seal.signature) {
         // Read the seal back from the network it was written to, whatever network new seals use.
         const configured = (env.SOLANA_RPC_URL || "").trim();
@@ -443,6 +444,7 @@ export function createAppHandler(deps: AppDependencies = {}) {
         });
         memoVerified = onChain.verified;
         memoStatus = onChain.status;
+        onChainMemo = onChain.onChainMemo;
       }
       return Response.json({
         id,
@@ -452,8 +454,10 @@ export function createAppHandler(deps: AppDependencies = {}) {
         computedSha256,
         bundleSha256: bundle.bundleSha256,
         memo: bundle.seal.memo,
+        onChainMemo,
         signature: bundle.seal.signature,
         network: bundle.seal.network,
+        explorerUrl: bundle.seal.explorerUrl,
       });
     }
 
