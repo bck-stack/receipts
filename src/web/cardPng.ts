@@ -18,7 +18,7 @@ async function ensureResvgInitialized(): Promise<void> {
   await wasmInitPromise;
 }
 
-export async function renderReceiptSvgToPng(svg: string): Promise<Uint8Array> {
+export async function renderReceiptSvgToPng(svg: string, width = 1200): Promise<Uint8Array> {
   await ensureResvgInitialized();
   const fontBuffers = [
     toUint8Array(inter400 as ArrayBuffer | Uint8Array),
@@ -31,7 +31,7 @@ export async function renderReceiptSvgToPng(svg: string): Promise<Uint8Array> {
     .replace(/system-ui,\s*sans-serif/g, "Inter");
 
   const resvg = new Resvg(normalizedSvg, {
-    fitTo: { mode: "width", value: 1200 },
+    fitTo: { mode: "width", value: width },
     font: {
       fontBuffers,
       defaultFontFamily: "Inter",

@@ -548,6 +548,14 @@ export function createAppHandler(deps: AppDependencies = {}) {
       });
     }
 
+    if (request.method === "GET" && (url.pathname === "/favicon.png" || url.pathname === "/apple-touch-icon.png")) {
+      const png = await renderReceiptSvgToPng(FAVICON_SVG, url.pathname === "/favicon.png" ? 64 : 180);
+      return new Response(png, {
+        status: 200,
+        headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400" },
+      });
+    }
+
     if (request.method === "GET" && url.pathname === "/favicon.ico") {
       return new Response(FAVICON_SVG, {
         status: 200,

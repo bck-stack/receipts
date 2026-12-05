@@ -303,7 +303,8 @@ function topbar(current: string, sub = ""): string {
 
 /** Inline icon so browsers do not request /favicon.ico on every page. */
 export const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#14181f"/><path d="M9 8h14v17l-3.5-2-3.5 2-3.5-2L9 25z" fill="#fff"/><path d="M12 14l3 3 5-6" stroke="#126b3d" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const FAVICON_LINK = `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(FAVICON_SVG)}" />`;
+const FAVICON_LINK = `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(FAVICON_SVG)}" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />`;
 
 const UNSEALED_NOTE = "Not sealed on Solana: no seal transaction was sent for this check. You can still recheck the receipt's fingerprint under Proof.";
 
