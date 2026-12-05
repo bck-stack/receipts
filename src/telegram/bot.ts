@@ -7,6 +7,7 @@ import { expandXPostLink, findXPostLink, XPostUnavailableError } from "../claims
 import { CoinGeckoClient } from "../coingecko/client.js";
 import type { CoinGeckoMode } from "../coingecko/types.js";
 import { captureError } from "../observability.js";
+import { fetchRetry } from "../net/fetchRetry.js";
 
 export interface TelegramUpdate {
   update_id: number;
@@ -114,11 +115,11 @@ export async function handleTelegramWebhook(params: {
    */
   const callTelegram = async (method: "sendPhoto" | "sendMessage", payload: Record<string, unknown>) => {
     const send = async (body: Record<string, unknown>) => {
-      const res = await fetchFn(`https://api.telegram.org/bot${params.botToken}/${method}`, {
+      const res = await fetchRetry(fetchFn, `https://api.telegram.org/bot${params.botToken}/${method}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
-      });
+      }, { timeoutMs: 15_000, connectOnly: true });
       const data = (await res.json().catch(() => null)) as
         | { ok?: boolean; description?: string; error_code?: number; parameters?: { migrate_to_chat_id?: number } }
         | null;

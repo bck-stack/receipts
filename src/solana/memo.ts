@@ -8,6 +8,7 @@ import {
 import type { EvidenceBundle } from "../bundle/canonical.js";
 import { detectSolanaNetwork, explorerTxUrl } from "./wallet.js";
 import { captureError } from "../observability.js";
+import { fetchRetry } from "../net/fetchRetry.js";
 
 export const MEMO_PROGRAM_ID = new PublicKey(
   "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"
@@ -55,17 +56,17 @@ export function createConnectionMemoRpc(rpcUrl: string, fetchFn?: typeof fetch):
   const f = fetchFn ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
   return {
     async getGenesisHash() {
-      const res = await f(rpcUrl, {
+      const res = await fetchRetry(f, rpcUrl, {
         method: "POST",
         headers: RPC_HEADERS,
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getGenesisHash", params: [] }),
-      });
+      }, { timeoutMs: 8_000 });
       const json = (await res.json()) as { result?: string; error?: { message?: string } };
       if (!json.result) throw new Error(`getGenesisHash failed: ${json.error?.message || res.status}`);
       return json.result;
     },
     async getLatestBlockhash() {
-      const res = await f(rpcUrl, {
+      const res = await fetchRetry(f, rpcUrl, {
         method: "POST",
         headers: RPC_HEADERS,
         body: JSON.stringify({
@@ -74,7 +75,7 @@ export function createConnectionMemoRpc(rpcUrl: string, fetchFn?: typeof fetch):
           method: "getLatestBlockhash",
           params: [{ commitment: "confirmed" }],
         }),
-      });
+      }, { timeoutMs: 8_000 });
       const json = (await res.json()) as {
         result?: { value?: { blockhash: string; lastValidBlockHeight: number } };
         error?: { message?: string };
@@ -86,7 +87,7 @@ export function createConnectionMemoRpc(rpcUrl: string, fetchFn?: typeof fetch):
     },
     async sendRawTransaction(rawTx) {
       const b64 = Buffer.from(rawTx).toString("base64");
-      const res = await f(rpcUrl, {
+      const res = await fetchRetry(f, rpcUrl, {
         method: "POST",
         headers: RPC_HEADERS,
         body: JSON.stringify({
@@ -95,7 +96,7 @@ export function createConnectionMemoRpc(rpcUrl: string, fetchFn?: typeof fetch):
           method: "sendTransaction",
           params: [b64, { encoding: "base64", skipPreflight: false, preflightCommitment: "confirmed" }],
         }),
-      });
+      }, { timeoutMs: 15_000, connectOnly: true });
       const json = (await res.json()) as { result?: string; error?: { message?: string } };
       if (!json.result) {
         throw new Error(`sendTransaction failed: ${json.error?.message || res.status}`);
@@ -104,7 +105,7 @@ export function createConnectionMemoRpc(rpcUrl: string, fetchFn?: typeof fetch):
     },
     async simulateRawTransaction(rawTx) {
       const b64 = Buffer.from(rawTx).toString("base64");
-      const res = await f(rpcUrl, {
+      const res = await fetchRetry(f, rpcUrl, {
         method: "POST",
         headers: RPC_HEADERS,
         body: JSON.stringify({
@@ -113,7 +114,7 @@ export function createConnectionMemoRpc(rpcUrl: string, fetchFn?: typeof fetch):
           method: "simulateTransaction",
           params: [b64, { encoding: "base64", sigVerify: false, replaceRecentBlockhash: false }],
         }),
-      });
+      }, { timeoutMs: 10_000 });
       const json = (await res.json()) as {
         result?: { value?: { err: unknown; logs?: string[]; unitsConsumed?: number } };
         error?: { message?: string };
@@ -224,7 +225,7 @@ export async function verifyMemoOnChain(params: {
       } | null;
     } = {};
     for (let attempt = 0; attempt < 5; attempt++) {
-      const res = await fetchFn(params.rpcUrl, {
+      const res = await fetchRetry(fetchFn, params.rpcUrl, {
         method: "POST",
         headers: RPC_HEADERS,
         body: JSON.stringify({
@@ -236,7 +237,7 @@ export async function verifyMemoOnChain(params: {
             { encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "confirmed" },
           ],
         }),
-      });
+      }, { timeoutMs: 8_000 });
       if (!res.ok) {
         captureError(new Error(`getTransaction HTTP ${res.status}`), "solana/memo.ts:verify-rpc", "warning");
         return unknown("unreachable");
