@@ -51,7 +51,7 @@ describe("Public registry (/recent)", () => {
 
     const html = await (await app(new Request("http://localhost/recent"), {})).text();
 
-    expect(html).toContain("2 checks, 1 of 3 claims did not match the data, 1 of them sealed on Solana mainnet");
+    expect(html).toContain("2 checks, 1 of 3 claims did not match the data, 1 of the 2 checks sealed on Solana mainnet");
     expect(html).toContain("Tokens with the most wrong claims");
     expect(html).toContain('href="https://explorer.solana.com/tx/5sigMainnet"');
     expect(html).toContain("Sealed on Solana mainnet ↗");
