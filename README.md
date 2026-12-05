@@ -8,16 +8,18 @@ Token posts on X and Telegram are full of numbers nobody checks: "liquidity $5M"
 
 **For the judges**
 
-- Receipts fact-checks Solana token claims from any X or Telegram post against live CoinGecko data, returning `Claimed` vs `Actually` cards (`TRUE`, `FALSE`, `MISLEADING`, `Can't check`) in plain English.
+- Receipts fact-checks Solana token claims from any X or Telegram post (paste the text, or just the X post's link) against live CoinGecko data, returning `Claimed` vs `Actually` cards (`TRUE`, `FALSE`, `MISLEADING`, `Can't check`) in plain English.
 - Every API payload is canonically hashed (`SHA-256`), rendered as a `1200x630` PNG share card (`/r/<id>/card.png`) and sealed with a Solana Memo instruction. In `x402` mode the agent pays CoinGecko per request in USDC on Solana mainnet through the official x402 v2 protocol (`@x402/svm`). [Paid, mainnet-sealed example receipt](https://receipts-check.vercel.app/r/rcpt_8458cfb732): two `$0.005` x402 payments to CoinGecko and a mainnet Memo seal, checked end to end with `npm run verify`. The public site does the same for real visitors: each UTC day the first checks pay CoinGecko with x402 (up to $0.10 a day) and the first 40 receipts are sealed on mainnet; after that, or whenever the wallet cannot pay, a check falls back to the Analyst API key and a devnet seal, so the site never breaks and a visitor can never drain the wallet.
 - Live OpenRouter structured extraction (`OPENROUTER_MODEL`, Gemini 2.5 Flash-Lite) scored `44/45` exact posts (`9/10` on held-out, `1.000` claim precision, injection-safe) on our benchmark; all 17 claim types and `$BONK`/`$WIF` ticker disambiguation are live-verified against CoinGecko Pro.
-- **Live link:** [receipts-check.vercel.app](https://receipts-check.vercel.app) · Telegram bot: [@Receipts_2027_bot](https://t.me/Receipts_2027_bot) (send it a post, or add it to a group and reply with `/check`).
+- **Live link:** [receipts-check.vercel.app](https://receipts-check.vercel.app) · Telegram bot: [@Receipts_2027_bot](https://t.me/Receipts_2027_bot) (send it a post or an X post link, or add it to a group and reply with `/check`).
+- **Public registry:** [receipts-check.vercel.app/recent](https://receipts-check.vercel.app/recent) lists every public check with the week's totals, the tokens with the most wrong claims, and each receipt's Solana transaction.
+- Every judging criterion with its evidence on one page: [`docs/JUDGES.md`](docs/JUDGES.md).
 - **Try it in a group:** the public demo group [t.me/receipts_check](https://t.me/receipts_check) has the bot as a member; paste a claim about a Solana token and reply to it with `/check` to get the verdict card and a receipt sealed on Solana.
 - **Demo video:** pending final recording ([3-minute script](docs/DEMO.md)).
 
 ## Try it in 2 minutes
 
-- **Without running code:** Open the live link above, click **All true**, **Mostly false**, or **Mixed** under **Try an example**, inspect **See the data**, and open **Proof** at the bottom to verify the SHA-256 hash in your browser.
+- **Without running code:** Open the live link above, paste an X post link or click **All true**, **Mostly false**, or **Mixed** under **Try an example**, inspect **See the data**, then open **Proof** at the bottom and press **Verify**: four steps turn green as your browser recomputes the SHA-256 and the memo is read back from Solana.
 - **Run offline with recorded fixtures (no API keys required):**
   ```bash
   git clone https://github.com/bck-stack/receipts.git
@@ -27,8 +29,8 @@ Token posts on X and Telegram are full of numbers nobody checks: "liquidity $5M"
   ```
   Expected output summary:
   ```text
-   Test Files  22 passed (22)
-        Tests  174 passed (174)
+   Test Files  24 passed (24)
+        Tests  182 passed (182)
   ```
 - **Run live with CoinGecko & OpenRouter keys:**
   ```bash

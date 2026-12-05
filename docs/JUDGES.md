@@ -1,0 +1,26 @@
+# Receipts on one page: each judging criterion and where to check it
+
+## Try it in 3 minutes
+
+| Minute | Do this | You should see |
+|---|---|---|
+| 0–1 | Open https://receipts-check.vercel.app and paste the link of a public X post about a Solana token (or click an example) | Each claim as `Claimed` vs `Actually`, with `TRUE`, `FALSE`, `MISLEADING` or `Can't check`, in under a minute |
+| 1–2 | On the receipt, open **Proof** and press **Verify** | Four green steps: receipt content, SHA-256 recomputed in your browser, the memo read back from the Solana transaction, match |
+| 2–3 | Open https://receipts-check.vercel.app/recent | Every public check of the week, the tokens with the most wrong claims, and a Solana transaction link on each sealed receipt |
+
+Example sealed on mainnet: https://receipts-check.vercel.app/r/rcpt_6208fc8856 (an X post by Jupiter plus a liquidity claim: claimed over $10M, CoinGecko shows $3.11M; two x402 payments to CoinGecko and a mainnet memo seal).
+
+## Judging criteria
+
+| Criterion | What Receipts shows | Where |
+|---|---|---|
+| Usefulness | Anyone reading a token post on X or Telegram can check its numbers before buying; groups can add the bot and reply `/check` | [Live site](https://receipts-check.vercel.app), [@Receipts_2027_bot](https://t.me/Receipts_2027_bot), [demo group](https://t.me/receipts_check) |
+| CoinGecko data at work | 17 claim types, each proven by a named CoinGecko endpoint with tolerances; every verdict links to the exact response it came from; ticker disambiguation by 24 h volume | [`docs/CLAIMS.md`](CLAIMS.md), README "How the CoinGecko API is used" |
+| Execution | Works end to end on the site and in Telegram; 182 offline tests on recorded real CoinGecko responses; `npm run verify` checks any receipt | README "Try it in 2 minutes", [`docs/EVAL.md`](EVAL.md) |
+| Solana integration | The agent pays CoinGecko per request in USDC on Solana mainnet (x402 v2) and seals every receipt with a Memo transaction; anyone can read the seal back | [Mainnet receipt](https://receipts-check.vercel.app/r/rcpt_6208fc8856), [`docs/RECEIPT-SPEC.md`](RECEIPT-SPEC.md) |
+| Design and demo | One input, one answer: claimed against actual, in plain English; share card PNG for X; technical proof kept in one section | [`docs/DEMO.md`](DEMO.md) |
+| Track lens: acts on its own, grounded answers | Every number on a receipt comes from a stored CoinGecko response with its URL and time; a model sentence is kept only if every number in it appears in the claimed value, the observed value or the reason (`isSentenceGrounded`); daily spending caps keep the public site running unattended | [`docs/ARCHITECTURE.md`](ARCHITECTURE.md), [`docs/EVIDENCE.md`](EVIDENCE.md) |
+
+## Built from 1 Dec 2026
+
+The whole project was built during the hackathon (first commit 2 Dec 2026).
