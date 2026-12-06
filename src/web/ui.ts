@@ -313,6 +313,8 @@ export interface HomePageOptions {
   recent?: EvidenceBundle[];
   /** True when a sealing wallet is configured, so new checks are written to Solana. */
   sealing?: boolean;
+  /** Public origin (https://host) for absolute share-card URLs. */
+  origin?: string;
 }
 
 function renderRecentMiniHtml(bundles: EvidenceBundle[]): string {
@@ -342,6 +344,7 @@ export function renderHomePage(opts: HomePageOptions = {}): string {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Receipts — Fact-Check Solana Token Posts</title>
   <meta name="description" content="Paste a Solana token post. Receipts checks every number in it against live CoinGecko onchain data and gives you a shareable, hash-verified receipt." />
+  ${homeShareMeta(opts.origin)}
   ${FAVICON_LINK}
   <style>${SHARED_CSS}</style>
 </head>
@@ -611,7 +614,7 @@ export function renderSharePage(bundle: EvidenceBundle, origin: string): string 
   const heroClass = mismatchCount > 0 ? "has-false" : counts.TRUE > 0 ? "all-true" : "";
   const title = `$${displaySymbol(bundle.token.symbol)}: ${headline}`;
   const hasSeal = Boolean(bundle.seal.signature && bundle.seal.explorerUrl);
-  const desc = `${bundle.verdicts.length} claims checked for ${bundle.token.name} against CoinGecko market data${hasSeal ? " and sealed on Solana" : ""}.`;
+  const desc = `${bundle.verdicts.length} ${bundle.verdicts.length === 1 ? "claim" : "claims"} checked for ${bundle.token.name} against CoinGecko market data${hasSeal ? " and sealed on Solana" : ""}.`;
   const pngOgUrl = `${origin}/r/${encodeURIComponent(bundle.id)}/card.png`;
   const shareUrl = `${origin}/r/${encodeURIComponent(bundle.id)}`;
   const xIntentUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(`${title} ${shareUrl}`)}`;
@@ -843,6 +846,57 @@ const CLAIM_TYPE_NAMES: Record<string, string> = {
 /** The card's bundled Inter subset has no ≥ or ≤ glyphs; spell them out so the PNG shows no empty box. */
 function cardSafe(text: string): string {
   return text.replace(/≥/g, ">=").replace(/≤/g, "<=");
+}
+
+const HOME_TITLE = "Is that coin post true?";
+const HOME_DESC = "Paste a Solana token post or an X link. Every number is checked against live CoinGecko data, and the receipt is sealed on Solana.";
+
+function homeShareMeta(origin?: string): string {
+  if (!origin) return "";
+  const img = `${origin}/og.png`;
+  return `<meta property="og:type" content="website" />
+  <meta property="og:url" content="${escapeHtml(origin)}/" />
+  <meta property="og:title" content="${escapeHtml(HOME_TITLE)}" />
+  <meta property="og:description" content="${escapeHtml(HOME_DESC)}" />
+  <meta property="og:image" content="${escapeHtml(img)}" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${escapeHtml(HOME_TITLE)}" />
+  <meta name="twitter:description" content="${escapeHtml(HOME_DESC)}" />
+  <meta name="twitter:image" content="${escapeHtml(img)}" />`;
+}
+
+/**
+ * Share card for the home page. It shows a real claim from the most recent
+ * receipt that caught a wrong number, so the card never carries made-up figures;
+ * with no such receipt it shows the headline alone.
+ */
+export function renderHomeOgSvg(latest?: EvidenceBundle): string {
+  const wrong = latest?.verdicts.find((v) => v.verdict === "FALSE");
+  let example = "";
+  if (latest && wrong) {
+    const snippet = wrong.claim.rawText.length > 44 ? `${wrong.claim.rawText.slice(0, 41)}...` : wrong.claim.rawText;
+    example = `
+    <rect x="64" y="300" width="1072" height="196" rx="16" fill="#ffffff" stroke="#ddd7ca" stroke-width="2" />
+    <text x="96" y="348" font-family="Inter, sans-serif" font-size="20" font-weight="700" fill="#525b68">$${escapeHtml(displaySymbol(latest.token.symbol))} · checked ${escapeHtml(formatUtcTime(latest.createdAt))}</text>
+    <rect x="964" y="322" width="140" height="40" rx="20" fill="#b42318" />
+    <text x="1034" y="349" text-anchor="middle" font-family="Inter, sans-serif" font-size="18" font-weight="700" fill="#ffffff">FALSE</text>
+    <text x="96" y="400" font-family="Inter, sans-serif" font-size="30" font-weight="700" fill="#14181f">"${escapeHtml(snippet)}"</text>
+    <text x="96" y="458" font-family="Inter, sans-serif" font-size="26" fill="#525b68">Claimed ${escapeHtml(cardSafe(wrong.claimedDisplay))}   ·   Actually ${escapeHtml(cardSafe(wrong.observedDisplay))}</text>`;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+    <rect width="1200" height="630" fill="#f7f5f0" />
+    <rect x="64" y="64" width="56" height="56" rx="12" fill="#14181f" />
+    <path d="M80 76h24v30l-6-3.5-6 3.5-6-3.5-6 3.5z" fill="#ffffff" />
+    <path d="M85.5 89l5 5 8.5-10" stroke="#126b3d" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+    <text x="140" y="104" font-family="Inter, sans-serif" font-size="30" font-weight="700" fill="#14181f">Receipts</text>
+    <text x="64" y="206" font-family="Inter, sans-serif" font-size="64" font-weight="700" fill="#14181f">${escapeHtml(HOME_TITLE)}</text>
+    <text x="64" y="260" font-family="Inter, sans-serif" font-size="26" fill="#525b68">Every number checked against live CoinGecko data. Every receipt sealed on Solana.</text>
+    ${example}
+    <text x="64" y="572" font-family="Inter, sans-serif" font-size="22" font-weight="700" fill="#14181f">receipts-check.vercel.app</text>
+    <text x="1136" y="572" text-anchor="end" font-family="Inter, sans-serif" font-size="20" font-weight="700" fill="#525b68">Data by CoinGecko API</text>
+  </svg>`;
 }
 
 export function renderOgSvg(bundle: EvidenceBundle): string {

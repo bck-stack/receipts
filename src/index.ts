@@ -19,6 +19,7 @@ import { renderReceiptSvgToPng } from "./web/cardPng.js";
 import {
   FAVICON_SVG,
   renderHomePage,
+  renderHomeOgSvg,
   renderNotFoundPage,
   renderOgSvg,
   renderRecentPage,
@@ -235,7 +236,7 @@ export function createAppHandler(deps: AppDependencies = {}) {
         captureError(caught, "index.ts:home-recent", "warning");
         return [] as EvidenceBundle[];
       });
-      return new Response(renderHomePage({ recent, sealing: Boolean((env.SOLANA_WALLET_SECRET || "").trim()) }), {
+      return new Response(renderHomePage({ recent, sealing: Boolean((env.SOLANA_WALLET_SECRET || "").trim()), origin: url.origin }), {
         status: 200,
         headers: { "Content-Type": "text/html; charset=utf-8" },
       });
@@ -545,6 +546,19 @@ export function createAppHandler(deps: AppDependencies = {}) {
       return new Response(renderVerifyPage(), {
         status: 200,
         headers: { "Content-Type": "text/html; charset=utf-8" },
+      });
+    }
+
+    if (request.method === "GET" && url.pathname === "/og.png") {
+      const recent = await store.listRecent(10).catch((caught) => {
+        captureError(caught, "index.ts:home-og", "warning");
+        return [] as EvidenceBundle[];
+      });
+      const latestWrong = recent.find((b) => b.verdicts.some((v) => v.verdict === "FALSE"));
+      const png = await renderReceiptSvgToPng(renderHomeOgSvg(latestWrong), 1200);
+      return new Response(png, {
+        status: 200,
+        headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=600" },
       });
     }
 

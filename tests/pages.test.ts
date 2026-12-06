@@ -137,3 +137,33 @@ describe("HEAD requests", () => {
     expect(unknown.status).toBe(404);
   });
 });
+
+describe("Home share card", () => {
+  it("links an absolute card and draws it from a real wrong claim", async () => {
+    const store = new MemoryBundleStore();
+    const app = createAppHandler({ store, fetchFn: makeFixtureFetch() });
+
+    const html = await (await app(new Request("https://receipts.test/"), {})).text();
+    expect(html).toContain('<meta property="og:image" content="https://receipts.test/og.png" />');
+    expect(html).toContain('<meta name="twitter:card" content="summary_large_image" />');
+
+    const empty = await app(new Request("https://receipts.test/og.png"), {});
+    expect(empty.status).toBe(200);
+    expect(empty.headers.get("Content-Type")).toBe("image/png");
+
+    await app(
+      new Request("https://receipts.test/api/check", {
+        method: "POST",
+        body: JSON.stringify({ post: `$JUP ${JUP} up 300% today` }),
+      }),
+      {},
+    );
+    const [latest] = await store.listRecent(1);
+    const { renderHomeOgSvg } = await import("../src/web/ui.js");
+    const svg = renderHomeOgSvg(latest);
+    expect(svg).toContain("FALSE");
+    expect(svg).toContain("Claimed 300% (24h)");
+    expect(svg).toContain("Data by CoinGecko API");
+    expect(renderHomeOgSvg(undefined)).not.toContain("FALSE");
+  });
+});

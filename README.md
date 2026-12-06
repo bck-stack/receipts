@@ -29,8 +29,8 @@ Token posts on X and Telegram are full of numbers nobody checks: "liquidity $5M"
   ```
   Expected output summary:
   ```text
-   Test Files  24 passed (24)
-        Tests  182 passed (182)
+   Test Files  25 passed (25)
+        Tests  188 passed (188)
   ```
 - **Run live with CoinGecko & OpenRouter keys:**
   ```bash
@@ -61,7 +61,7 @@ Claims not exposed by CoinGecko (such as `lp_locked_or_burned` or `"team is full
 ## How Solana is used
 
 1. **Solana Token Verification**: Fact-checks Solana mint addresses and `$TICKER` symbols (`solana` network on CoinGecko Onchain API), handling multi-token disambiguation by 24h volume and liquidity.
-2. **CoinGecko x402 Micropayments (`src/solana/x402.ts`)**: Uses official `@x402/core` (`2.33.0`), `@x402/svm`, and `@solana/kit` to parse CoinGecko HTTP `402` (`PAYMENT-REQUIRED` v2 header on `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`), sign `$0.005` USDC SPL transfers for CoinGecko's 5 supported x402 paths within strict per-check (`$0.05`) and daily (`$1.00`) caps (`src/solana/budget.ts`), and retry with `PAYMENT-SIGNATURE`.
+2. **CoinGecko x402 Micropayments (`src/solana/x402.ts`)**: Uses official `@x402/core` (`2.33.0`), `@x402/svm`, and `@solana/kit` to parse CoinGecko HTTP `402` (`PAYMENT-REQUIRED` v2 header on `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`), sign `$0.005` USDC SPL transfers for CoinGecko's 5 supported x402 paths within a per-check cap (`$0.05`) and a hard daily ceiling (`$1.00`, `src/solana/budget.ts`); the public site uses a lower daily allowance of `$0.10` (see Honest Limits), and retry with `PAYMENT-SIGNATURE`.
 3. **Immutable Memo Seal (`src/solana/memo.ts`)**: Seals every receipt bundle on Solana (`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`) as `receipts:v1:<id>:<sha256>`. Visitors on `/r/<id>` can recompute the canonical JSON SHA-256 digest right in their browser inside the **Proof** panel, and `npm run verify -- <receipt URL>` reads the memo back from a public Solana RPC without trusting the Receipts server.
 
 ## Honest Limits
