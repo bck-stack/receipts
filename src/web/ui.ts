@@ -405,6 +405,12 @@ export function renderHomePage(opts: HomePageOptions = {}): string {
           <dt><span class="badge badge-UNVERIFIABLE">Can't check</span></dt><dd>CoinGecko does not publish it (LP locks, "team is doxxed"). Receipts says so instead of guessing.</dd>
         </dl>
       </section>
+
+      <section class="card" aria-labelledby="agents-h">
+        <h2 id="agents-h" class="section-h">For agents</h2>
+        <p class="sub" style="margin:0 0 8px;">AI agents can pay $0.03 USDC on Solana via x402 per check for verdicts and a Solana-sealed receipt.</p>
+        <pre class="mono" style="margin:0;overflow-x:auto;white-space:pre;">curl -i -X POST ${escapeHtml(opts.origin || "https://receipts-check.vercel.app")}/api/x402/check -H "Content-Type: application/json" -d '{"post":"$JUP up 300% today"}'</pre>
+      </section>
     </main>
 
     <footer>
@@ -675,6 +681,15 @@ export function renderSharePage(bundle: EvidenceBundle, origin: string): string 
     .join("\n");
 
   const bundleJsonEscaped = JSON.stringify(bundle).replace(/</g, "\\u003c");
+  const paidByLine = (() => {
+    if (!bundle.paidBy) return "";
+    const tx = bundle.paidBy.settlementTx;
+    if (bundle.paidBy.status === "unpaid" || !tx) {
+      return `<p class="sub">Requested by an agent · $${bundle.paidBy.amountUsd.toFixed(2)} USDC on Solana (unpaid)</p>`;
+    }
+    const shortTx = tx.length > 14 ? `${tx.slice(0, 6)}…${tx.slice(-4)}` : tx;
+    return `<p class="sub">Requested and paid by an agent · $${bundle.paidBy.amountUsd.toFixed(2)} USDC on Solana · <a href="https://solscan.io/tx/${escapeHtml(tx)}" target="_blank" rel="noreferrer">${escapeHtml(shortTx)}</a></p>`;
+  })();
 
   return `<!doctype html>
 <html lang="en">
@@ -705,6 +720,7 @@ export function renderSharePage(bundle: EvidenceBundle, origin: string): string 
           ${renderTokenHeaderHtml(bundle.token.symbol, bundle.token.name)}
         </div>
         <h1 class="hero-headline">${escapeHtml(headline)}</h1>
+        ${paidByLine}
         <div style="margin-bottom:8px;">${renderTallyPillsHtml(counts)}</div>
         <p class="sub">Checked ${escapeHtml(checkedUtc)}${hasPaidData(bundle) ? ` · ${escapeHtml(renderCostSummary(bundle))}` : ""} · Data by CoinGecko API</p>
         ${bundle.token.resolutionNote ? `<p class="sub">${escapeHtml(bundle.token.resolutionNote)}</p>` : ""}
@@ -996,6 +1012,12 @@ export function renderRecentPage(bundles: EvidenceBundle[], nowMs = Date.now()):
   const sealedMainnet = bundles.filter(
     (b) => Date.parse(b.createdAt) >= windowStart && b.seal.signature && b.seal.network === "mainnet-beta"
   ).length;
+  const agentPaidChecks = bundles.filter(
+    (b) =>
+      b.paidBy &&
+      b.paidBy.status !== "unpaid" &&
+      (Number.isNaN(Date.parse(b.createdAt)) || Date.parse(b.createdAt) >= windowStart)
+  ).length;
   const wrongRows = wrongTokens
     .map((t) => {
       const latest = latestByToken.get(t.address);
@@ -1003,7 +1025,7 @@ export function renderRecentPage(bundles: EvidenceBundle[], nowMs = Date.now()):
     })
     .join("");
   const summary = `<section class="card">
-        <p style="margin:0 0 10px;"><b>Last 7 days</b> (up to the latest ${bundles.length} checks): ${report.totalChecks} checks, ${wrong} of ${report.totalClaims} claims did not match the data, ${sealedMainnet} of the ${report.totalChecks} checks sealed on Solana mainnet.</p>
+        <p style="margin:0 0 10px;"><b>Last 7 days</b> (up to the latest ${bundles.length} checks): ${report.totalChecks} checks, ${wrong} of ${report.totalClaims} claims did not match the data, ${sealedMainnet} of the ${report.totalChecks} checks sealed on Solana mainnet, ${agentPaidChecks} checks paid by agents.</p>
         ${
           wrongRows
             ? `<h2 style="font-size:1.05rem;margin:6px 0;">Tokens with the most wrong claims</h2>

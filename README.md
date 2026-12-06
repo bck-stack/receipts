@@ -29,8 +29,8 @@ Token posts on X and Telegram are full of numbers nobody checks: "liquidity $5M"
   ```
   Expected output summary:
   ```text
-   Test Files  25 passed (25)
-        Tests  189 passed (189)
+   Test Files  26 passed (26)
+        Tests  201 passed (201)
   ```
 - **Run live with CoinGecko & OpenRouter keys:**
   ```bash
@@ -39,6 +39,37 @@ Token posts on X and Telegram are full of numbers nobody checks: "liquidity $5M"
   npm run dev
   ```
   Open `http://localhost:8787`, click any **Try an example** button or paste a post, and click **Check post**.
+
+## For agents
+
+AI agents can pay Receipts per check via x402 v2 (`POST /api/x402/check`, `$0.03` USDC on Solana mainnet `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`, or via MCP `POST /mcp` tool `check_claims`). Payment is verified with the facilitator before any X-post, LLM, or CoinGecko work runs, and settled only after the check succeeds; failed checks are not charged.
+
+Example request:
+```bash
+curl -X POST https://receipts-check.vercel.app/api/x402/check \
+  -H "Content-Type: application/json" \
+  -H "PAYMENT-SIGNATURE: <x402-v2-base64-payload>" \
+  -d '{"post": "$JUP up 300% today, liquidity $500M, top 10 wallets hold under 5%"}'
+```
+
+Example `200` response:
+```json
+{
+  "verdicts": [
+    {
+      "claim": { "type": "price_change", "rawText": "$JUP up 300% today" },
+      "verdict": "FALSE",
+      "claimedDisplay": "+300%",
+      "observedDisplay": "+4.2%"
+    }
+  ],
+  "receiptUrl": "https://receipts-check.vercel.app/r/rcpt_8458cfb732",
+  "seal": { "memo": "receipts:v1:...", "signature": "...", "network": "mainnet-beta", "explorerUrl": "https://solscan.io/tx/..." },
+  "paidBy": { "network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "payer": "...", "amountUsd": 0.03, "settlementTx": "..." }
+}
+```
+
+Discovery: `/.well-known/x402`, `/openapi.json`, `/llms.txt`.
 
 ## How the CoinGecko API is used
 

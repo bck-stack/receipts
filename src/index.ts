@@ -27,6 +27,27 @@ import {
   renderVerifyPage,
   renderWeeklyReportPage,
 } from "./web/ui.js";
+import {
+  renderLlmsTxt,
+  renderOpenApiSpec,
+  renderWellKnownX402,
+} from "./x402/discovery.js";
+import { handleMcpRequest } from "./x402/mcp.js";
+import {
+  X402_AMOUNT_USD,
+  X402_MAX_POST_CHARS,
+  X402_REPLAY_TTL_SECONDS,
+  X402_SOLANA_NETWORK,
+  buildPaymentRequirements,
+  createFacilitatorClient,
+  encodeSettlementHeader,
+  extractPaymentId,
+  parsePaymentSignature,
+  paymentRequiredResponse,
+  resolveFeePayer,
+  withFacilitatorTimeout,
+  type X402Facilitator,
+} from "./x402/seller.js";
 import { captureError, reportResponse, sentryOptions } from "./observability.js";
 
 export interface Env {
@@ -52,6 +73,10 @@ export interface Env {
   TELEGRAM_ADMIN_IDS?: string;
   /** Cloudflare rate-limiting binding (see `[[ratelimits]]` in wrangler.toml). */
   CHECK_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
+  /** Solana USDC address that receives x402 agent check payments. */
+  RECEIPTS_PAY_TO?: string;
+  /** x402 facilitator URL (defaults to https://facilitator.payai.network). */
+  X402_FACILITATOR_URL?: string;
 }
 
 /** Each check spends a model call and several CoinGecko requests, so one connection gets a few per minute. */
@@ -78,6 +103,7 @@ export interface AppDependencies {
   botState?: GroupBotState;
   fetchFn?: typeof fetch;
   x402Handler?: X402PaymentHandler;
+  x402Facilitator?: X402Facilitator;
   sealBundleFn?: (bundle: EvidenceBundle, env: Env) => Promise<EvidenceBundle>;
 }
 
@@ -212,6 +238,48 @@ async function prepareCoinGecko(
   };
 }
 
+async function runCheckPipeline(
+  postText: string,
+  env: Env,
+  deps: AppDependencies,
+  sealWhere: string
+): Promise<EvidenceBundle> {
+  let coingecko: Awaited<ReturnType<typeof prepareCoinGecko>> | null = null;
+  try {
+    const expanded = await expandXPostLink(postText, deps.fetchFn);
+    const extracted = await extractClaims(expanded.checkText, {
+      openRouterApiKey: env.OPENROUTER_API_KEY,
+      openRouterModel: env.OPENROUTER_MODEL,
+      fetchFn: deps.fetchFn,
+    });
+
+    coingecko = await prepareCoinGecko(env, deps);
+
+    const includeTrending = extracted.claims.some((c) => c.type === "trending");
+    const snapshot = await resolveTokenEvidence(coingecko.client, extracted.tokenQuery, {
+      includeTrending,
+    });
+    const verdicts = evaluateAllClaims(extracted.claims, snapshot);
+    for (const v of verdicts) {
+      v.sentence = await summarizeVerdict(v, {
+        openRouterApiKey: env.OPENROUTER_API_KEY,
+        openRouterModel: env.OPENROUTER_MODEL,
+        fetchFn: deps.fetchFn,
+      });
+    }
+
+    const bundle = await buildEvidenceBundle({
+      id: makeBundleId(),
+      inputPost: expanded.inputPost,
+      snapshot,
+      verdicts,
+    });
+    return await sealIfConfigured(bundle, env, deps, sealWhere);
+  } finally {
+    await coingecko?.settle();
+  }
+}
+
 export function createAppHandler(deps: AppDependencies = {}) {
   return async function handleRequest(request: Request, env: Env): Promise<Response> {
     if (request.method === "HEAD") {
@@ -324,7 +392,6 @@ export function createAppHandler(deps: AppDependencies = {}) {
       if (await isOverCheckLimit(request, env)) {
         return Response.json({ error: CHECK_RATE_LIMIT_MESSAGE }, { status: 429 });
       }
-      let coingecko: Awaited<ReturnType<typeof prepareCoinGecko>> | null = null;
       try {
         const body = (await request.json()) as { post?: string };
         const postText = String(body?.post || "").trim();
@@ -332,35 +399,7 @@ export function createAppHandler(deps: AppDependencies = {}) {
           return Response.json({ error: "Please paste a crypto post or token address." }, { status: 400 });
         }
 
-        const expanded = await expandXPostLink(postText, deps.fetchFn);
-        const extracted = await extractClaims(expanded.checkText, {
-          openRouterApiKey: env.OPENROUTER_API_KEY,
-          openRouterModel: env.OPENROUTER_MODEL,
-          fetchFn: deps.fetchFn,
-        });
-
-        coingecko = await prepareCoinGecko(env, deps);
-
-        const includeTrending = extracted.claims.some((c) => c.type === "trending");
-        const snapshot = await resolveTokenEvidence(coingecko.client, extracted.tokenQuery, {
-          includeTrending,
-        });
-        const verdicts = evaluateAllClaims(extracted.claims, snapshot);
-        for (const v of verdicts) {
-          v.sentence = await summarizeVerdict(v, {
-            openRouterApiKey: env.OPENROUTER_API_KEY,
-            openRouterModel: env.OPENROUTER_MODEL,
-            fetchFn: deps.fetchFn,
-          });
-        }
-
-        let bundle = await buildEvidenceBundle({
-          id: makeBundleId(),
-          inputPost: expanded.inputPost,
-          snapshot,
-          verdicts,
-        });
-        bundle = await sealIfConfigured(bundle, env, deps, "index.ts:seal-check");
+        const bundle = await runCheckPipeline(postText, env, deps, "index.ts:seal-check");
         await store.put(bundle);
         return Response.json(bundle, { status: 200 });
       } catch (err) {
@@ -378,9 +417,190 @@ export function createAppHandler(deps: AppDependencies = {}) {
           { error: err instanceof Error ? err.message : "Unable to check post right now." },
           { status: 500 }
         );
-      } finally {
-        await coingecko?.settle();
       }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/x402/check") {
+      if (await isOverCheckLimit(request, env)) {
+        return Response.json({ error: CHECK_RATE_LIMIT_MESSAGE }, { status: 429 });
+      }
+      const payTo = (env.RECEIPTS_PAY_TO || "").trim();
+      if (!payTo) {
+        return Response.json({ error: "agent checks are not enabled" }, { status: 503 });
+      }
+
+      let rawPost: unknown;
+      try {
+        const body = (await request.json()) as { post?: unknown };
+        rawPost = body?.post;
+      } catch {
+        return Response.json({ error: "Invalid JSON body." }, { status: 400 });
+      }
+      if (typeof rawPost !== "string") {
+        return Response.json({ error: "Please provide a post or X post link." }, { status: 400 });
+      }
+      if (rawPost.length > X402_MAX_POST_CHARS) {
+        return Response.json(
+          { error: `Post exceeds ${X402_MAX_POST_CHARS} characters.` },
+          { status: 400 }
+        );
+      }
+      const postText = rawPost.trim();
+      if (!postText) {
+        return Response.json({ error: "Please provide a post or X post link." }, { status: 400 });
+      }
+
+      const facilitator = deps.x402Facilitator ?? createFacilitatorClient(env.X402_FACILITATOR_URL);
+      const feePayer = await resolveFeePayer(facilitator, env.X402_FACILITATOR_URL);
+      if (!feePayer) {
+        return Response.json(
+          { error: "The payment service is not answering; try again in a minute. You were not charged." },
+          { status: 503 }
+        );
+      }
+
+      const sigHeader = request.headers.get("payment-signature");
+      if (!sigHeader) {
+        return paymentRequiredResponse(url.origin, payTo, feePayer);
+      }
+      const paymentPayload = parsePaymentSignature(sigHeader);
+      if (!paymentPayload) {
+        return paymentRequiredResponse(url.origin, payTo, feePayer, "Invalid PAYMENT-SIGNATURE header.");
+      }
+
+      const paymentId = await extractPaymentId(paymentPayload);
+      if (store.hasSettledPayment && (await store.hasSettledPayment(paymentId))) {
+        return Response.json({ error: "Payment already used." }, { status: 409 });
+      }
+
+      const requirements = buildPaymentRequirements(payTo, feePayer);
+
+      let verifyRes;
+      try {
+        verifyRes = await withFacilitatorTimeout(
+          facilitator.verify(paymentPayload, requirements),
+          "facilitator.verify"
+        );
+      } catch (err) {
+        captureError(err, "index.ts:x402-verify", "warning");
+        return Response.json(
+          { error: "Payment verification failed; you were not charged." },
+          { status: 502 }
+        );
+      }
+      if (!verifyRes.isValid) {
+        return paymentRequiredResponse(
+          url.origin,
+          payTo,
+          feePayer,
+          verifyRes.invalidMessage || verifyRes.invalidReason || "Payment verification failed."
+        );
+      }
+
+      // Claim the payment before the work starts, so the same signed payment sent twice at once
+      // cannot buy two checks. A payment that fails its check cannot be reused either: the agent
+      // signs a fresh one, which costs nothing because nothing was settled.
+      if (store.markSettledPayment) {
+        await store.markSettledPayment(paymentId, X402_REPLAY_TTL_SECONDS);
+      }
+
+      let bundle: EvidenceBundle;
+      try {
+        bundle = await runCheckPipeline(postText, env, deps, "index.ts:seal-x402");
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Unable to check post right now.";
+        if (err instanceof XPostUnavailableError) {
+          return Response.json(
+            { error: `${msg} You were not charged.`, code: "X_POST_UNAVAILABLE" },
+            { status: 422 }
+          );
+        }
+        captureError(err, "index.ts:x402-check", "warning");
+        if (err instanceof BudgetExceededError) {
+          return Response.json(
+            { error: `${msg} You were not charged.`, code: "BUDGET_EXCEEDED" },
+            { status: 402 }
+          );
+        }
+        if (err instanceof TokenResolutionError) {
+          return Response.json({ error: `${msg} You were not charged.` }, { status: 404 });
+        }
+        return Response.json({ error: `${msg} You were not charged.` }, { status: 500 });
+      }
+
+      const receiptUrl = `${url.origin}/r/${bundle.id}`;
+      try {
+        const settleRes = await withFacilitatorTimeout(
+          facilitator.settle(paymentPayload, requirements),
+          "facilitator.settle"
+        );
+        if (!settleRes.success) {
+          throw new Error(settleRes.errorMessage || settleRes.errorReason || "Settlement rejected.");
+        }
+        bundle.paidBy = {
+          network: X402_SOLANA_NETWORK,
+          payer: settleRes.payer || verifyRes.payer || null,
+          amountUsd: X402_AMOUNT_USD,
+          settlementTx: settleRes.transaction || null,
+        };
+        await store.put(bundle);
+        return Response.json(
+          {
+            verdicts: bundle.verdicts,
+            receiptUrl,
+            seal: bundle.seal,
+            paidBy: bundle.paidBy,
+          },
+          {
+            status: 200,
+            headers: {
+              "PAYMENT-RESPONSE": encodeSettlementHeader(settleRes),
+            },
+          }
+        );
+      } catch (settleErr) {
+        captureError(settleErr, "index.ts:x402-settle", "error");
+        bundle.paidBy = {
+          network: X402_SOLANA_NETWORK,
+          payer: verifyRes.payer || null,
+          amountUsd: X402_AMOUNT_USD,
+          settlementTx: null,
+          status: "unpaid",
+        };
+        await store.put(bundle);
+        return Response.json(
+          {
+            error: "Payment settlement failed.",
+            unpaid: true,
+            verdicts: bundle.verdicts,
+            receiptUrl,
+            seal: bundle.seal,
+            paidBy: bundle.paidBy,
+          },
+          { status: 502 }
+        );
+      }
+    }
+
+    if (request.method === "GET" && url.pathname === "/.well-known/x402") {
+      return renderWellKnownX402(url.origin);
+    }
+
+    if (request.method === "GET" && url.pathname === "/openapi.json") {
+      return renderOpenApiSpec(url.origin);
+    }
+
+    if (request.method === "GET" && url.pathname === "/llms.txt") {
+      return renderLlmsTxt(url.origin);
+    }
+
+    if (request.method === "POST" && url.pathname === "/mcp") {
+      const clientIp = request.headers.get("cf-connecting-ip");
+      return handleMcpRequest(request, url.origin, (checkReq) => {
+        // The inner check is rate limited per caller like a direct call.
+        if (clientIp) checkReq.headers.set("cf-connecting-ip", clientIp);
+        return handleRequest(checkReq, env);
+      });
     }
 
     if (request.method === "POST" && url.pathname === "/api/telegram/webhook") {
@@ -512,9 +732,18 @@ export function createAppHandler(deps: AppDependencies = {}) {
     }
 
     if (request.method === "GET" && url.pathname === "/api/recent") {
-      const recent = await store.listRecent(25);
+      const allRecent = await store.listRecent(50);
+      const recent = allRecent.slice(0, 25);
+      const cutoff7d = Date.now() - 7 * 86_400_000;
+      const checksPaidByAgents7d = allRecent.filter(
+        (b) =>
+          b.paidBy &&
+          b.paidBy.status !== "unpaid" &&
+          (Number.isNaN(Date.parse(b.createdAt)) || Date.parse(b.createdAt) >= cutoff7d)
+      ).length;
       return Response.json({
         count: recent.length,
+        checksPaidByAgents7d,
         receipts: recent.map((b) => ({
           id: b.id,
           createdAt: b.createdAt,
@@ -523,6 +752,7 @@ export function createAppHandler(deps: AppDependencies = {}) {
           dataCostUsd: b.costs.dataCostUsd,
           wrongClaims: b.verdicts.filter((v) => v.verdict === "FALSE" || v.verdict === "MISLEADING").length,
           seal: { network: b.seal.network, signature: b.seal.signature, explorerUrl: b.seal.explorerUrl },
+          ...(b.paidBy ? { paidBy: b.paidBy } : {}),
           url: `/r/${b.id}`,
         })),
       });

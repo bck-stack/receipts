@@ -32,6 +32,14 @@ export interface CoreEvidenceBundle {
   };
 }
 
+export interface PaidByInfo {
+  network: string;
+  payer: string | null;
+  amountUsd: number;
+  settlementTx: string | null;
+  status?: "paid" | "unpaid";
+}
+
 export interface EvidenceBundle extends CoreEvidenceBundle {
   bundleSha256: string;
   seal: {
@@ -40,6 +48,7 @@ export interface EvidenceBundle extends CoreEvidenceBundle {
     network: "devnet" | "mainnet-beta" | "unsealed";
     explorerUrl: string | null;
   };
+  paidBy?: PaidByInfo;
 }
 
 export function canonicalizeValue(value: unknown): unknown {

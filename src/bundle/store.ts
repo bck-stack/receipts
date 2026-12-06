@@ -4,11 +4,16 @@ export interface BundleStore {
   get(id: string): Promise<EvidenceBundle | null>;
   put(bundle: EvidenceBundle): Promise<void>;
   listRecent(limit?: number): Promise<EvidenceBundle[]>;
+  hasSettledPayment?(paymentId: string): Promise<boolean>;
+  markSettledPayment?(paymentId: string, ttlSeconds?: number): Promise<void>;
 }
+
+const DEFAULT_REPLAY_TTL_SECONDS = 86_400;
 
 export class MemoryBundleStore implements BundleStore {
   private readonly map = new Map<string, string>();
   private readonly order: string[] = [];
+  private readonly settledPayments = new Map<string, number>();
 
   async get(id: string): Promise<EvidenceBundle | null> {
     const raw = this.map.get(id);
@@ -30,6 +35,20 @@ export class MemoryBundleStore implements BundleStore {
       if (b) out.push(b);
     }
     return out;
+  }
+
+  async hasSettledPayment(paymentId: string): Promise<boolean> {
+    const expiresAt = this.settledPayments.get(paymentId);
+    if (expiresAt === undefined) return false;
+    if (expiresAt <= Date.now()) {
+      this.settledPayments.delete(paymentId);
+      return false;
+    }
+    return true;
+  }
+
+  async markSettledPayment(paymentId: string, ttlSeconds = DEFAULT_REPLAY_TTL_SECONDS): Promise<void> {
+    this.settledPayments.set(paymentId, Date.now() + ttlSeconds * 1000);
   }
 }
 
@@ -58,5 +77,23 @@ export class KvBundleStore implements BundleStore {
       if (b) out.push(b);
     }
     return out;
+  }
+
+  async hasSettledPayment(paymentId: string): Promise<boolean> {
+    const raw = await this.kv.get(`x402-settled:${paymentId}`);
+    if (!raw) return false;
+    try {
+      const parsed = JSON.parse(raw) as { expiresAt?: number };
+      return typeof parsed.expiresAt === "number" ? parsed.expiresAt > Date.now() : true;
+    } catch {
+      return true;
+    }
+  }
+
+  async markSettledPayment(paymentId: string, ttlSeconds = DEFAULT_REPLAY_TTL_SECONDS): Promise<void> {
+    const expiresAt = Date.now() + ttlSeconds * 1000;
+    await this.kv.put(`x402-settled:${paymentId}`, JSON.stringify({ expiresAt }), {
+      expirationTtl: ttlSeconds,
+    });
   }
 }
