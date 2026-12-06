@@ -170,6 +170,8 @@ textarea {
   border: 1px solid #c9c3b6; border-radius: 12px; background: #fff; color: var(--ink); resize: vertical;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
+.bookmarklet-row { margin: 14px 0 0; font-size: 14px; color: var(--muted, #525b68); }
+.bookmarklet { display: inline-block; padding: 2px 10px; border: 1px dashed currentColor; border-radius: 999px; font-weight: 600; text-decoration: none; cursor: grab; }
 textarea:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px rgba(20,24,31,0.12); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
 button, .btn-link {
@@ -332,6 +334,14 @@ function renderRecentMiniHtml(bundles: EvidenceBundle[]): string {
       </section>`;
 }
 
+/** Longest text accepted from a ?post= link; longer input must be pasted. */
+export const MAX_LINKED_POST_CHARS = 2000;
+
+/** Bookmarklet: opens Receipts with the current page (an X post) in ?post=. */
+export function bookmarkletHref(origin: string): string {
+  return `javascript:(()=>{location.href=${JSON.stringify(origin + "/?post=")}+encodeURIComponent(location.href)})()`;
+}
+
 export function renderHomePage(opts: HomePageOptions = {}): string {
   const recent = (opts.recent || []).slice(0, 3);
   const sealStep = opts.sealing
@@ -368,6 +378,7 @@ export function renderHomePage(opts: HomePageOptions = {}): string {
             <button type="button" class="secondary ex-btn" data-post="$JUP JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN up 300% today, liquidity $500M, top 10 wallets hold under 5%">Mostly false</button>
             <button type="button" class="secondary ex-btn" data-post="$BONK DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263 market cap over $100M, up 400% today, team is fully doxxed">Mixed</button>
           </div>
+          ${opts.origin ? `<p class="bookmarklet-row">Reading X? Drag <a class="bookmarklet" href="${escapeHtml(bookmarkletHref(opts.origin))}" title="Drag me to your bookmarks bar">Check on Receipts</a> to your bookmarks bar, then click it on any post to check it here.</p>` : ""}
         </form>
       </section>
 
@@ -604,6 +615,18 @@ export function renderHomePage(opts: HomePageOptions = {}): string {
         await runCheck(text.trim());
       });
     });
+
+    // /?post=<text or X link> (the bookmarklet and shared links): fill the box and check it once.
+    // The query is dropped from the address bar first, so a reload does not run it again.
+    (function checkFromLink() {
+      const params = new URLSearchParams(location.search);
+      const linked = (params.get("post") || "").trim();
+      if (!linked) return;
+      history.replaceState(null, "", location.pathname);
+      if (linked.length > ${MAX_LINKED_POST_CHARS}) return;
+      input.value = linked;
+      runCheck(linked);
+    })();
   </script>
 </body>
 </html>`;

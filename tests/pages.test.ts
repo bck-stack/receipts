@@ -167,3 +167,19 @@ describe("Home share card", () => {
     expect(renderHomeOgSvg(undefined)).not.toContain("FALSE");
   });
 });
+
+describe("Check from a link", () => {
+  it("offers a bookmarklet and checks a ?post= link once, without re-running on reload", async () => {
+    const { bookmarkletHref, MAX_LINKED_POST_CHARS } = await import("../src/web/ui.js");
+    const store = new MemoryBundleStore();
+    const app = createAppHandler({ store, fetchFn: makeFixtureFetch() });
+    const html = await (await app(new Request("https://receipts.test/?post=x"), {})).text();
+    expect(html).toContain("Check on Receipts");
+    expect(bookmarkletHref("https://receipts.test")).toBe(
+      'javascript:(()=>{location.href="https://receipts.test/?post="+encodeURIComponent(location.href)})()'
+    );
+    expect(html).toContain('params.get("post")');
+    expect(html).toContain('history.replaceState(null, "", location.pathname)');
+    expect(html).toContain(`linked.length > ${MAX_LINKED_POST_CHARS}`);
+  });
+});
