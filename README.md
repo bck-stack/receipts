@@ -52,22 +52,19 @@ curl -X POST https://receipts-check.vercel.app/api/x402/check \
   -d '{"post": "$JUP up 300% today, liquidity $500M, top 10 wallets hold under 5%"}'
 ```
 
-Example `200` response:
+Example `200` response (a real paid call on 6 Dec 2026, trimmed; receipt [`rcpt_ac3979fff4`](https://receipts-check.vercel.app/r/rcpt_ac3979fff4), settlement [`3p3b36…MvS3qi`](https://solscan.io/tx/3p3b36QahanP7ztt6mDsz9n6EwmohRvvrvRZSG3x6p5xSs7ZMo6ZNFfAPviC2RdDfEfNQK7SfsvPATJcZZMvS3qi)):
 ```json
 {
   "verdicts": [
-    {
-      "claim": { "type": "price_change", "rawText": "$JUP up 300% today" },
-      "verdict": "FALSE",
-      "claimedDisplay": "+300%",
-      "observedDisplay": "+4.2%"
-    }
+    { "claim": { "type": "price_change", "rawText": "up 300% today" }, "verdict": "FALSE", "claimedDisplay": "300% (24h)", "observedDisplay": "11.74% (24h)" },
+    { "claim": { "type": "liquidity_usd", "rawText": "liquidity $500M" }, "verdict": "FALSE", "claimedDisplay": "$500.00M", "observedDisplay": "$3.11M" }
   ],
-  "receiptUrl": "https://receipts-check.vercel.app/r/rcpt_8458cfb732",
-  "seal": { "memo": "receipts:v1:...", "signature": "...", "network": "mainnet-beta", "explorerUrl": "https://solscan.io/tx/..." },
-  "paidBy": { "network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "payer": "...", "amountUsd": 0.03, "settlementTx": "..." }
+  "receiptUrl": "https://receipts-check.vercel.app/r/rcpt_ac3979fff4",
+  "seal": { "network": "mainnet-beta", "signature": "4UiyCtD4Ej5XkBsaQSQjG5gQv9hWSaHmQcviSUFnnBumCBJbH2k1Z9m9B7DRkBE69sSymgMvsW5ibw5YGogmYYSE" },
+  "paidBy": { "network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "payer": "HrpmL…7kYg", "amountUsd": 0.03, "settlementTx": "3p3b36QahanP7ztt6mDsz9n6EwmohRvvrvRZSG3x6p5xSs7ZMo6ZNFfAPviC2RdDfEfNQK7SfsvPATJcZZMvS3qi" }
 }
 ```
+That test call was paid from Receipts' own wallet to itself; the same wallet pays CoinGecko per call over x402, so an agent's $0.03 covers the check's data ($0.005 here).
 
 Discovery: `/.well-known/x402`, `/openapi.json`, `/llms.txt`.
 
