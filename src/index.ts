@@ -465,27 +465,6 @@ export function createAppHandler(deps: AppDependencies = {}) {
         return Response.json({ error: "agent checks are not enabled" }, { status: 503 });
       }
 
-      let rawPost: unknown;
-      try {
-        const body = (await request.json()) as { post?: unknown };
-        rawPost = body?.post;
-      } catch {
-        return Response.json({ error: "Invalid JSON body." }, { status: 400 });
-      }
-      if (typeof rawPost !== "string") {
-        return Response.json({ error: "Please provide a post or X post link." }, { status: 400 });
-      }
-      if (rawPost.length > X402_MAX_POST_CHARS) {
-        return Response.json(
-          { error: `Post exceeds ${X402_MAX_POST_CHARS} characters.` },
-          { status: 400 }
-        );
-      }
-      const postText = rawPost.trim();
-      if (!postText) {
-        return Response.json({ error: "Please provide a post or X post link." }, { status: 400 });
-      }
-
       const facilitator = deps.x402Facilitator ?? createFacilitatorClient(env.X402_FACILITATOR_URL);
       const feePayer = await resolveFeePayer(facilitator, env.X402_FACILITATOR_URL);
       if (!feePayer) {
@@ -495,10 +474,36 @@ export function createAppHandler(deps: AppDependencies = {}) {
         );
       }
 
+      // An unpaid request gets the price first, whatever its body: indexers and x402 clients POST
+      // without a body (or with {}) to read the payment terms, and the 402 carries the input schema.
+      // On 7 Dec such probes got 400 here. The body is checked once a payment is attached, still
+      // before verify, so a bad body never costs anything.
       const sigHeader = request.headers.get("payment-signature");
       if (!sigHeader) {
         return paymentRequiredResponse(url.origin, payTo, feePayer);
       }
+
+      let rawPost: unknown;
+      try {
+        const body = (await request.json()) as { post?: unknown };
+        rawPost = body?.post;
+      } catch {
+        return Response.json({ error: "Invalid JSON body. You were not charged." }, { status: 400 });
+      }
+      if (typeof rawPost !== "string") {
+        return Response.json({ error: "Please provide a post or X post link. You were not charged." }, { status: 400 });
+      }
+      if (rawPost.length > X402_MAX_POST_CHARS) {
+        return Response.json(
+          { error: `Post exceeds ${X402_MAX_POST_CHARS} characters. You were not charged.` },
+          { status: 400 }
+        );
+      }
+      const postText = rawPost.trim();
+      if (!postText) {
+        return Response.json({ error: "Please provide a post or X post link. You were not charged." }, { status: 400 });
+      }
+
       const paymentPayload = parsePaymentSignature(sigHeader);
       if (!paymentPayload) {
         return paymentRequiredResponse(url.origin, payTo, feePayer, "Invalid PAYMENT-SIGNATURE header.");

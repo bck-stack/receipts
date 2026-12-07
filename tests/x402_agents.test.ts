@@ -103,44 +103,35 @@ describe("Receipts for agents (x402)", () => {
     expect(body.error).toBe("agent checks are not enabled");
   });
 
-  it("returns 400 for invalid, missing, empty, or over-4000-char post body", async () => {
-    const app = createAppHandler({ store: new MemoryBundleStore() });
+  it("answers an unpaid request with the price whatever its body, and checks the body before verifying a payment", async () => {
+    const facilitator: X402Facilitator = { getSupported: vi.fn(async () => SUPPORTED), verify: vi.fn(), settle: vi.fn() };
+    const app = createAppHandler({ store: new MemoryBundleStore(), x402Facilitator: facilitator });
+    const bodies = ["{bad", JSON.stringify({}), JSON.stringify({ post: "   " }), JSON.stringify({ post: "a".repeat(4001) })];
 
-    const badJson = await app(
-      new Request("https://receipts.example/api/x402/check", {
-        method: "POST",
-        body: "{bad",
-      }),
-      baseEnv
-    );
-    expect(badJson.status).toBe(400);
+    // Indexers probe with no body or {}: they must get the 402 and its input schema, not 400.
+    const noBody = await app(new Request("https://receipts.example/api/x402/check", { method: "POST" }), baseEnv);
+    expect(noBody.status).toBe(402);
+    expect(decodePaymentRequiredHeader(noBody.headers.get("PAYMENT-REQUIRED")!).extensions?.bazaar).toBeTruthy();
+    for (const body of bodies) {
+      const res = await app(new Request("https://receipts.example/api/x402/check", { method: "POST", body }), baseEnv);
+      expect(res.status).toBe(402);
+    }
 
-    const missing = await app(
-      new Request("https://receipts.example/api/x402/check", {
-        method: "POST",
-        body: JSON.stringify({}),
-      }),
-      baseEnv
-    );
-    expect(missing.status).toBe(400);
-
-    const empty = await app(
-      new Request("https://receipts.example/api/x402/check", {
-        method: "POST",
-        body: JSON.stringify({ post: "   " }),
-      }),
-      baseEnv
-    );
-    expect(empty.status).toBe(400);
-
-    const tooLong = await app(
-      new Request("https://receipts.example/api/x402/check", {
-        method: "POST",
-        body: JSON.stringify({ post: "a".repeat(4001) }),
-      }),
-      baseEnv
-    );
-    expect(tooLong.status).toBe(400);
+    // With a payment attached, a bad body is refused before the payment is verified or settled.
+    for (const body of bodies) {
+      const res = await app(
+        new Request("https://receipts.example/api/x402/check", {
+          method: "POST",
+          headers: { "PAYMENT-SIGNATURE": makePaymentHeader() },
+          body,
+        }),
+        baseEnv
+      );
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toContain("You were not charged.");
+    }
+    expect(facilitator.verify).not.toHaveBeenCalled();
+    expect(facilitator.settle).not.toHaveBeenCalled();
   });
 
   it("returns 402 with x402 v2 PAYMENT-REQUIRED and Bazaar schema when unpaid", async () => {
