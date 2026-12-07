@@ -184,7 +184,10 @@ export class CoinGeckoClient {
               fetchFn: this.fetchFn,
             });
             if (!paid.response.ok) {
-              throw new Error(`HTTP ${paid.response.status}`);
+              // Keep the seller's own answer: on 6 Dec one paid request came back 400 with no
+              // payment-response header and the status alone did not say why.
+              const detail = (await paid.response.text().catch(() => "")).replace(/\s+/g, " ").trim().slice(0, 300);
+              throw new Error(`HTTP ${paid.response.status}${detail ? `: ${detail}` : ""}`);
             }
             raw = await paid.response.text();
             value = JSON.parse(raw) as T;

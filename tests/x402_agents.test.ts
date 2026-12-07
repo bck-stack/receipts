@@ -218,6 +218,14 @@ describe("Receipts for agents (x402)", () => {
     expect(head.status).toBe(402);
     expect(await head.text()).toBe("");
     expect(facilitator.verify).not.toHaveBeenCalled();
+    const opts = await app(new Request("https://receipts.example/api/x402/check", { method: "OPTIONS" }), baseEnv);
+    expect(opts.status).toBe(204);
+    expect(opts.headers.get("access-control-allow-headers")).toContain("PAYMENT-SIGNATURE");
+    for (const method of ["PUT", "DELETE", "PATCH"]) {
+      const res = await app(new Request("https://receipts.example/api/x402/check", { method }), baseEnv);
+      expect(res.status).toBe(405);
+      expect(res.headers.get("allow")).toContain("POST");
+    }
     const icon = await app(new Request("https://receipts.example/favicon.svg"), baseEnv);
     expect(icon.status).toBe(200);
     expect(icon.headers.get("content-type")).toContain("image/svg+xml");

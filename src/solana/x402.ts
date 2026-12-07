@@ -112,7 +112,8 @@ export function createSolanaX402Handler(options: X402PayerOptions): X402PaymentH
           paymentTx = settle.transaction;
         }
       } catch (caught) {
-        captureError(caught, "solana/x402.ts:106", "warning");
+        // A refused payment has no settlement header by design; the caller reports that refusal.
+        if (response.ok) captureError(caught, "solana/x402.ts:106", "warning");
         // Fallback when mock server returns 200 without PAYMENT-RESPONSE settlement header
         const payloadObj = paymentPayload.payload as { transaction?: string } | undefined;
         if (payloadObj?.transaction) {

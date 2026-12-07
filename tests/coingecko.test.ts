@@ -145,6 +145,22 @@ describe("CoinGeckoClient", () => {
     }
   });
 
+  it("keeps the seller's reason when a paid request is refused", async () => {
+    const client = new CoinGeckoClient({
+      mode: "x402",
+      fetchFn: async () => new Response("{}", { status: 402 }),
+      baseDelayMs: 1,
+      sleepFn: async () => {},
+      x402Handler: {
+        async payAndRetry() {
+          const body = JSON.stringify({ error: "invalid_payload", detail: "blockhash expired" });
+          return { response: new Response(body, { status: 400 }), paidUsd: 0.005, paymentTx: "sig" };
+        },
+      },
+    });
+    await expect(client.getTokenData(JUP)).rejects.toThrow(/HTTP 400: .*blockhash expired/);
+  });
+
   it("stops at once when the x402 budget is spent instead of retrying", async () => {
     let payments = 0;
     const client = new CoinGeckoClient({

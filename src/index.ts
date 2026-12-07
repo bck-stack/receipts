@@ -420,6 +420,24 @@ export function createAppHandler(deps: AppDependencies = {}) {
       }
     }
 
+    if (url.pathname === "/api/x402/check" && !["GET", "POST"].includes(request.method)) {
+      // x402scan tried every method on the route after registering it; each got "unknown path".
+      const allow = { Allow: "GET, HEAD, POST, OPTIONS" };
+      if (request.method === "OPTIONS") {
+        return new Response(null, {
+          status: 204,
+          headers: {
+            ...allow,
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+            "Access-Control-Allow-Headers": "Content-Type, PAYMENT-SIGNATURE",
+            "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE",
+          },
+        });
+      }
+      return Response.json({ error: "Use POST with a JSON body {\"post\": \"...\"}; GET shows the price." }, { status: 405, headers: allow });
+    }
+
     if (request.method === "GET" && url.pathname === "/api/x402/check") {
       // Indexers and agents look a paid route up with GET first (x402scan did on 7 Dec and got
       // 404). Answer with the price, as an unpaid POST would; no work runs and nothing is charged.
