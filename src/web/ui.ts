@@ -1025,7 +1025,7 @@ export function renderRecentPage(bundles: EvidenceBundle[], nowMs = Date.now()):
     })
     .join("");
   const summary = `<section class="card">
-        <p style="margin:0 0 10px;"><b>Last 7 days</b> (up to the latest ${bundles.length} checks): ${report.totalChecks} checks, ${wrong} of ${report.totalClaims} claims did not match the data, ${sealedMainnet} of the ${report.totalChecks} checks sealed on Solana mainnet, ${agentPaidChecks} checks paid by agents.</p>
+        <p style="margin:0 0 10px;"><b>Last 7 days</b> (up to the latest ${bundles.length} checks): ${report.totalChecks} checks, ${wrong} of ${report.totalClaims} claims did not match the data, ${sealedMainnet} of the ${report.totalChecks} checks sealed on Solana mainnet, ${agentPaidChecks} ${agentPaidChecks === 1 ? "check" : "checks"} paid by agents.</p>
         ${
           wrongRows
             ? `<h2 style="font-size:1.05rem;margin:6px 0;">Tokens with the most wrong claims</h2>

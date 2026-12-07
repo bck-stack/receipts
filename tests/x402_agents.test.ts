@@ -577,6 +577,6 @@ describe("Receipts for agents (x402)", () => {
 
     const recentHtmlRes = await app(new Request("https://receipts.example/recent"), baseEnv);
     const recentHtml = await recentHtmlRes.text();
-    expect(recentHtml).toContain("1 checks paid by agents");
+    expect(recentHtml).toContain("1 check paid by agents");
   });
 });
