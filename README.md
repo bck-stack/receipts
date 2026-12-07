@@ -44,6 +44,8 @@ Token posts on X and Telegram are full of numbers nobody checks: "liquidity $5M"
 
 AI agents can pay Receipts per check via x402 v2 (`POST /api/x402/check`, `$0.03` USDC on Solana mainnet `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`, or via MCP `POST /mcp` tool `check_claims`). Payment is verified with the facilitator before any X-post, LLM, or CoinGecko work runs, and settled only after the check succeeds; failed checks are not charged.
 
+Listed on x402scan: [Receipts](https://www.x402scan.com/server/f5a10386-ba83-40e3-aa3e-0126b4df42e3). Discovery files: [`/.well-known/x402`](https://receipts-check.vercel.app/.well-known/x402), [`/openapi.json`](https://receipts-check.vercel.app/openapi.json), [`/llms.txt`](https://receipts-check.vercel.app/llms.txt).
+
 Example request:
 ```bash
 curl -X POST https://receipts-check.vercel.app/api/x402/check \
