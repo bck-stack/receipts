@@ -204,6 +204,25 @@ describe("Receipts for agents (x402)", () => {
     expect(down.verify).not.toHaveBeenCalled();
   });
 
+  it("answers GET and HEAD on the paid route with the price, and serves /favicon.svg", async () => {
+    const facilitator: X402Facilitator = { getSupported: vi.fn(async () => SUPPORTED), verify: vi.fn(), settle: vi.fn() };
+    const app = createAppHandler({ store: new MemoryBundleStore(), x402Facilitator: facilitator });
+    const get = await app(new Request("https://receipts.example/api/x402/check"), baseEnv);
+    expect(get.status).toBe(402);
+    expect(decodePaymentRequiredHeader(get.headers.get("PAYMENT-REQUIRED")!).accepts[0]).toMatchObject({
+      amount: X402_AMOUNT_ATOMIC,
+      payTo: PAY_TO,
+      extra: { feePayer: FEE_PAYER },
+    });
+    const head = await app(new Request("https://receipts.example/api/x402/check", { method: "HEAD" }), baseEnv);
+    expect(head.status).toBe(402);
+    expect(await head.text()).toBe("");
+    expect(facilitator.verify).not.toHaveBeenCalled();
+    const icon = await app(new Request("https://receipts.example/favicon.svg"), baseEnv);
+    expect(icon.status).toBe(200);
+    expect(icon.headers.get("content-type")).toContain("image/svg+xml");
+  });
+
   it("returns 402 on invalid payment and makes NO CoinGecko or OpenRouter calls", async () => {
     const seenUrls: string[] = [];
     const facilitator: X402Facilitator = {

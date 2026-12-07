@@ -70,7 +70,9 @@ export function captureError(err: unknown, where: string, level: "error" | "warn
 
 /** Report every response with status >= 400. Returns the response unchanged. */
 export function reportResponse(request: Request, response: Response): Response {
-  if (response.status >= 400 && Sentry.isInitialized()) {
+  // 402 on the paid agent route is the protocol's normal "here is the price" answer, not a fault.
+  const priceAnswer = response.status === 402 && new URL(request.url).pathname === "/api/x402/check";
+  if (response.status >= 400 && !priceAnswer && Sentry.isInitialized()) {
     const path = new URL(request.url).pathname;
     // Paths no route knows (typos, scanners) share one issue; the exact path stays in the tag.
     const route = response.headers.get("X-Route") === "unmatched" ? "(unknown path)" : routeOf(path);

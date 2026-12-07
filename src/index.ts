@@ -420,6 +420,24 @@ export function createAppHandler(deps: AppDependencies = {}) {
       }
     }
 
+    if (request.method === "GET" && url.pathname === "/api/x402/check") {
+      // Indexers and agents look a paid route up with GET first (x402scan did on 7 Dec and got
+      // 404). Answer with the price, as an unpaid POST would; no work runs and nothing is charged.
+      const payTo = (env.RECEIPTS_PAY_TO || "").trim();
+      if (!payTo) {
+        return Response.json({ error: "agent checks are not enabled" }, { status: 503 });
+      }
+      const facilitator = deps.x402Facilitator ?? createFacilitatorClient(env.X402_FACILITATOR_URL);
+      const feePayer = await resolveFeePayer(facilitator, env.X402_FACILITATOR_URL);
+      if (!feePayer) {
+        return Response.json(
+          { error: "The payment service is not answering; try again in a minute. You were not charged." },
+          { status: 503 }
+        );
+      }
+      return paymentRequiredResponse(url.origin, payTo, feePayer, "Payment required: POST a JSON body {\"post\": \"...\"} with a PAYMENT-SIGNATURE header.");
+    }
+
     if (request.method === "POST" && url.pathname === "/api/x402/check") {
       if (await isOverCheckLimit(request, env)) {
         return Response.json({ error: CHECK_RATE_LIMIT_MESSAGE }, { status: 429 });
@@ -800,7 +818,7 @@ export function createAppHandler(deps: AppDependencies = {}) {
       });
     }
 
-    if (request.method === "GET" && url.pathname === "/favicon.ico") {
+    if (request.method === "GET" && (url.pathname === "/favicon.ico" || url.pathname === "/favicon.svg")) {
       return new Response(FAVICON_SVG, {
         status: 200,
         headers: { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" },
