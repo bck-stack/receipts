@@ -50,6 +50,7 @@ export function renderOpenApiSpec(origin: string): Response {
         title: "Receipts x402 API",
         version: "0.1.0",
         description: "Pay-per-check Solana token fact-checker with Solana Memo sealing.",
+        contact: { email: "sitechecktools@gmail.com" },
       },
       servers: [{ url: origin }],
       paths: {
