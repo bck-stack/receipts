@@ -635,6 +635,26 @@ export function createAppHandler(deps: AppDependencies = {}) {
       return renderLlmsTxt(url.origin);
     }
 
+    if (url.pathname === "/mcp" && request.method !== "POST") {
+      // MCP Streamable HTTP: a server without an SSE stream answers GET with 405, not 404 (an MCP
+      // client probed HEAD /mcp on 8 Dec and got "unknown path"). Only POST carries requests here.
+      if (request.method === "OPTIONS") {
+        return new Response(null, {
+          status: 204,
+          headers: {
+            Allow: "POST, OPTIONS",
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Methods": "POST, OPTIONS",
+            "Access-Control-Allow-Headers": "Content-Type, Accept, Mcp-Session-Id, Mcp-Protocol-Version",
+          },
+        });
+      }
+      return Response.json(
+        { error: "This MCP endpoint takes JSON-RPC over POST; it offers no SSE stream." },
+        { status: 405, headers: { Allow: "POST, OPTIONS" } }
+      );
+    }
+
     if (request.method === "POST" && url.pathname === "/mcp") {
       const clientIp = request.headers.get("cf-connecting-ip");
       return handleMcpRequest(request, url.origin, (checkReq) => {

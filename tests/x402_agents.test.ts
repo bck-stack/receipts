@@ -217,6 +217,14 @@ describe("Receipts for agents (x402)", () => {
       expect(res.status).toBe(405);
       expect(res.headers.get("allow")).toContain("POST");
     }
+    // MCP Streamable HTTP: no SSE stream, so GET/HEAD/DELETE get 405 (8 Dec: HEAD /mcp got 404).
+    for (const method of ["GET", "HEAD", "DELETE"]) {
+      const res = await app(new Request("https://receipts.example/mcp", { method }), baseEnv);
+      expect(res.status).toBe(405);
+      expect(res.headers.get("allow")).toContain("POST");
+    }
+    const mcpOpts = await app(new Request("https://receipts.example/mcp", { method: "OPTIONS" }), baseEnv);
+    expect(mcpOpts.status).toBe(204);
     const icon = await app(new Request("https://receipts.example/favicon.svg"), baseEnv);
     expect(icon.status).toBe(200);
     expect(icon.headers.get("content-type")).toContain("image/svg+xml");

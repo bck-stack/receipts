@@ -72,8 +72,11 @@ export function captureError(err: unknown, where: string, level: "error" | "warn
 export function reportResponse(request: Request, response: Response): Response {
   // 402 on the paid agent route is the protocol's normal "here is the price" answer, not a fault.
   // 405 there is a scanner trying other methods (x402scan tries all of them).
+  // 405 on /mcp is the MCP transport's required answer to GET/HEAD when there is no SSE stream.
+  const reqPath = new URL(request.url).pathname;
   const priceAnswer =
-    (response.status === 402 || response.status === 405) && new URL(request.url).pathname === "/api/x402/check";
+    ((response.status === 402 || response.status === 405) && reqPath === "/api/x402/check") ||
+    (response.status === 405 && reqPath === "/mcp");
   if (response.status >= 400 && !priceAnswer && Sentry.isInitialized()) {
     const path = new URL(request.url).pathname;
     // Paths no route knows (typos, scanners) share one issue; the exact path stays in the tag.
