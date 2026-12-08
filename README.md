@@ -66,7 +66,7 @@ Example `200` response (a real paid call on 6 Dec 2026, trimmed; receipt [`rcpt_
   "paidBy": { "network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "payer": "HrpmL…7kYg", "amountUsd": 0.03, "settlementTx": "3p3b36QahanP7ztt6mDsz9n6EwmohRvvrvRZSG3x6p5xSs7ZMo6ZNFfAPviC2RdDfEfNQK7SfsvPATJcZZMvS3qi" }
 }
 ```
-That test call was paid from Receipts' own wallet to itself; the same wallet pays CoinGecko per call over x402, so an agent's $0.03 covers the check's data ($0.005 here).
+Receipts' wallet pays CoinGecko per call over x402, so an agent's $0.03 covers the check's data ($0.005 here).
 
 Discovery: `/.well-known/x402`, `/openapi.json`, `/llms.txt`.
 
