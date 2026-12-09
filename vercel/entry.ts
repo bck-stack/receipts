@@ -6,7 +6,7 @@ import * as Sentry from "@sentry/node";
 import { createClient } from "@libsql/client/web";
 import { handleRequest, type Env } from "../src/index.js";
 import { reportResponse, sentryOptions } from "../src/observability.js";
-import { TursoKv, TursoRateLimiter } from "./kv.js";
+import { recentPublicBundleIds, TursoKv, TursoRateLimiter } from "./kv.js";
 import { toNodeHandler } from "./node-handler.js";
 
 const RELEASE = "receipts@0.1.0";
@@ -20,6 +20,7 @@ function buildEnv(): Env {
   return {
     RECEIPTS_KV: client ? (new TursoKv(client) as unknown as KVNamespace) : undefined,
     CHECK_LIMITER: client ? new TursoRateLimiter(client, CHECKS_PER_MINUTE, 60) : undefined,
+    RECENT_PUBLIC_IDS: client ? (limit: number) => recentPublicBundleIds(client, limit) : undefined,
     COINGECKO_API_KEY: e.COINGECKO_API_KEY,
     COINGECKO_API_MODE: e.COINGECKO_API_MODE,
     X402_ENABLED: e.X402_ENABLED,

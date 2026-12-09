@@ -2,7 +2,8 @@ import type { EvidenceBundle } from "./canonical.js";
 
 export interface BundleStore {
   get(id: string): Promise<EvidenceBundle | null>;
-  put(bundle: EvidenceBundle): Promise<void>;
+  /** `listed: false` keeps a receipt out of the recent list (the history walk of call audits). */
+  put(bundle: EvidenceBundle, opts?: { listed?: boolean }): Promise<void>;
   listRecent(limit?: number): Promise<EvidenceBundle[]>;
   hasSettledPayment?(paymentId: string): Promise<boolean>;
   markSettledPayment?(paymentId: string, ttlSeconds?: number): Promise<void>;
@@ -20,8 +21,9 @@ export class MemoryBundleStore implements BundleStore {
     return raw ? (JSON.parse(raw) as EvidenceBundle) : null;
   }
 
-  async put(bundle: EvidenceBundle): Promise<void> {
+  async put(bundle: EvidenceBundle, opts: { listed?: boolean } = {}): Promise<void> {
     this.map.set(bundle.id, JSON.stringify(bundle));
+    if (opts.listed === false) return;
     const idx = this.order.indexOf(bundle.id);
     if (idx >= 0) this.order.splice(idx, 1);
     this.order.unshift(bundle.id);
@@ -60,8 +62,9 @@ export class KvBundleStore implements BundleStore {
     return raw ? (JSON.parse(raw) as EvidenceBundle) : null;
   }
 
-  async put(bundle: EvidenceBundle): Promise<void> {
+  async put(bundle: EvidenceBundle, opts: { listed?: boolean } = {}): Promise<void> {
     await this.kv.put(`bundle:${bundle.id}`, JSON.stringify(bundle));
+    if (opts.listed === false) return;
     const rawIdx = await this.kv.get("recent:index");
     const ids: string[] = rawIdx ? (JSON.parse(rawIdx) as string[]) : [];
     const next = [bundle.id, ...ids.filter((x) => x !== bundle.id)].slice(0, 50);

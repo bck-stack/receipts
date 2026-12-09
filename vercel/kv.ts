@@ -23,6 +23,22 @@ export class TursoKv {
   }
 }
 
+/**
+ * Receipt ids newest first, leaving out the history walk of call audits (call audits sealed on
+ * devnet). Used once to rebuild the recent list after the walk had pushed public checks out of it.
+ */
+export async function recentPublicBundleIds(client: Client, limit: number): Promise<string[]> {
+  const rs = await client.execute({
+    sql: `SELECT substr(key, 8) FROM kv
+          WHERE key LIKE 'bundle:%'
+            AND NOT (value LIKE '%"call_entry_mcap"%' AND json_extract(value, '$.seal.network') = 'devnet')
+          ORDER BY json_extract(value, '$.createdAt') DESC
+          LIMIT ?`,
+    args: [limit],
+  });
+  return rs.rows.map((r) => String(r[0]));
+}
+
 export class TursoRateLimiter {
   constructor(
     private readonly client: Client,

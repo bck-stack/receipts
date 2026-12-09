@@ -226,7 +226,7 @@ export async function runCallBackfill(opts: CallBackfillOptions): Promise<CallBa
           outcomes.push({ feed: opts.feed, post: p.url, status: "skipped", detail: "call post not readable" });
           continue;
         }
-        const result = await auditCall({ achievement: ach, achievementPost: p, call, client, nowMs, makeId: opts.makeId, sealFn: opts.sealFn, store: opts.store });
+        const result = await auditCall({ achievement: ach, achievementPost: p, call, client, nowMs, makeId: opts.makeId, sealFn: opts.sealFn, store: opts.store, listed: false });
         if (typeof result === "string") {
           await opts.kv.put(doneKey, result);
           outcomes.push({ feed: opts.feed, post: p.url, status: "skipped", detail: result });

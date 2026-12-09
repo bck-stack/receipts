@@ -369,3 +369,15 @@ describe("home page finding", () => {
     expect(renderBragFindingHtml(null)).toBe("");
   });
 });
+
+describe("history walk and the recent list", () => {
+  it("keeps history-walk receipts out of the recent list", async () => {
+    const store = new MemoryBundleStore();
+    const client = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch(candlesAround(705_900, 761_000, 3_230_000)), maxRetries: 0 });
+    const ach = parseAchievement(ALM_TEXT, ALM_LINKS, achievementPost.url)!;
+    await auditCall({ achievement: ach, achievementPost, call: callPost, client, nowMs: ACH_AT * 1000, makeId: () => "rcpt_walk", store, listed: false });
+    await auditCall({ achievement: ach, achievementPost, call: callPost, client, nowMs: ACH_AT * 1000, makeId: () => "rcpt_live", store });
+    expect((await store.listRecent(10)).map((b) => b.id)).toEqual(["rcpt_live"]);
+    expect(await store.get("rcpt_walk")).not.toBeNull();
+  });
+});

@@ -113,6 +113,8 @@ export async function auditCall(params: {
   makeId: () => string;
   sealFn?: (bundle: EvidenceBundle) => Promise<EvidenceBundle>;
   store: BundleStore;
+  /** false for the history walk: its receipts stay out of the recent list. */
+  listed?: boolean;
 }): Promise<CallAuditResult | AuditFailure> {
   const { achievement, achievementPost, call, client } = params;
   const address = tokenAddressFor(achievement, call);
@@ -277,7 +279,7 @@ export async function auditCall(params: {
     sources,
   });
   const bundle = params.sealFn ? await params.sealFn(built) : built;
-  await params.store.put(bundle);
+  await params.store.put(bundle, { listed: params.listed });
   return {
     bundle,
     verdicts,

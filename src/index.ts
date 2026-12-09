@@ -82,6 +82,8 @@ export interface Env {
   CALL_AUDITS_PER_DAY?: string;
   /** Where the watch posts its verdicts (e.g. "@receipts_check"). */
   WATCH_CHAT_ID?: string;
+  /** Receipt ids newest first without the call-audit history walk (Vercel/Turso only). */
+  RECENT_PUBLIC_IDS?: (limit: number) => Promise<string[]>;
   /** Bearer secret for POST /api/cron/watch (the 15-minute timer). */
   WATCH_CRON_SECRET?: string;
   WATCH_MAX_PER_DAY?: string;
@@ -746,6 +748,17 @@ export function createAppHandler(deps: AppDependencies = {}) {
           })
         : [];
       return Response.json({ ok: true, outcomes, callOutcomes });
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/cron/rebuild-recent") {
+      const secret = (env.WATCH_CRON_SECRET || "").trim();
+      if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
+        return Response.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      if (!env.RECEIPTS_KV || !env.RECENT_PUBLIC_IDS) return Response.json({ error: "not available here" }, { status: 503 });
+      const ids = await env.RECENT_PUBLIC_IDS(50);
+      await env.RECEIPTS_KV.put("recent:index", JSON.stringify(ids));
+      return Response.json({ ok: true, count: ids.length, newest: ids.slice(0, 5) });
     }
 
     if (request.method === "POST" && (url.pathname === "/api/cron/calls-backfill" || url.pathname === "/api/cron/scorecard")) {
