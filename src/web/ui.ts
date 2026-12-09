@@ -925,6 +925,27 @@ function cardSafe(text: string): string {
   return text.replace(/≥/g, ">=").replace(/≤/g, "<=");
 }
 
+/** Average Inter advance per character, in em, measured on the card's own lines (mixed digits and text). */
+const CARD_EM_PER_CHAR = 0.5;
+
+/**
+ * One card line that must stay inside its box: long call-audit wording is shortened first
+ * ("5-minute candle of the call" -> "5-min candle"), and only then is the end cut
+ * with an ellipsis. Text runs past the card's edge otherwise (9 Dec, a MEH call audit).
+ */
+export function fitCardLine(text: string, maxPx: number, fontPx: number): string {
+  const max = Math.floor(maxPx / (fontPx * CARD_EM_PER_CHAR));
+  let out = cardSafe(text);
+  if (out.length <= max) return out;
+  out = out
+    .replace("5-minute candle of the call", "5-min candle")
+    .replace("last trade before the call", "last trade before call")
+    .replace(/ \(x(\d+(?:\.\d+)?) from the call\)/, " (x$1)")
+    .replace("market cap, ", "mcap, ");
+  if (out.length <= max) return out;
+  return out.slice(0, max - 1).trimEnd() + "…";
+}
+
 const HOME_TITLE = "Is that coin post true?";
 const HOME_DESC = "Paste a Solana token post or an X link. Every number is checked against live CoinGecko data, and the receipt is sealed on Solana.";
 
@@ -960,7 +981,7 @@ export function renderHomeOgSvg(latest?: EvidenceBundle): string {
     <rect x="964" y="322" width="140" height="40" rx="20" fill="#b42318" />
     <text x="1034" y="349" text-anchor="middle" font-family="Inter, sans-serif" font-size="18" font-weight="700" fill="#ffffff">FALSE</text>
     <text x="96" y="400" font-family="Inter, sans-serif" font-size="30" font-weight="700" fill="#14181f">"${escapeHtml(snippet)}"</text>
-    <text x="96" y="458" font-family="Inter, sans-serif" font-size="26" fill="#525b68">Claimed ${escapeHtml(cardSafe(wrong.claimedDisplay))}   ·   Actually ${escapeHtml(cardSafe(wrong.observedDisplay))}</text>`;
+    <text x="96" y="458" font-family="Inter, sans-serif" font-size="26" fill="#525b68">${escapeHtml(fitCardLine(`Claimed ${wrong.claimedDisplay}   ·   Actually ${wrong.observedDisplay}`, 1012, 26))}</text>`;
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
     <rect width="1200" height="630" fill="#f7f5f0" />
@@ -996,7 +1017,7 @@ export function renderOgSvg(bundle: EvidenceBundle): string {
         <rect x="82" y="${y + 22}" width="132" height="36" rx="18" fill="${badgeBg}" />
         <text x="148" y="${y + 46}" text-anchor="middle" font-family="Inter, sans-serif" font-size="16" font-weight="700" fill="#ffffff">${escapeHtml(verdictDisplayLabel(v.verdict))}</text>
         <text x="234" y="${y + 34}" font-family="Inter, sans-serif" font-size="20" font-weight="700" fill="#14181f">"${escapeHtml(snippet)}"</text>
-        <text x="234" y="${y + 66}" font-family="Inter, sans-serif" font-size="19" fill="#525b68">Claimed: ${escapeHtml(cardSafe(v.claimedDisplay))}  ->  Actually: ${escapeHtml(cardSafe(v.observedDisplay))}</text>
+        <text x="234" y="${y + 66}" font-family="Inter, sans-serif" font-size="19" fill="#525b68">${escapeHtml(fitCardLine(`Claimed: ${v.claimedDisplay}  ->  Actually: ${v.observedDisplay}`, 880, 19))}</text>
       `;
     })
     .join("");

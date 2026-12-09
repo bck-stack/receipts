@@ -272,3 +272,15 @@ describe("call audit over a long span", () => {
     expect(r.bundle.sources.filter((x) => x.url.includes("/ohlcv/minute")).length).toBe(3);
   });
 });
+
+describe("share card lines", () => {
+  it("keeps a long call-audit line inside the card, shortening wording before cutting", async () => {
+    const { fitCardLine } = await import("../src/web/ui");
+    const line = "Claimed: $41.0K  ->  Actually: $45.8K–$46.6K (market cap, 5-minute candle of the call, 2026-05-27 08:35 UTC)";
+    const fitted = fitCardLine(line, 880, 19);
+    expect(fitted.length).toBeLessThanOrEqual(Math.floor(880 / (19 * 0.5)));
+    expect(fitted).toBe("Claimed: $41.0K  ->  Actually: $45.8K–$46.6K (mcap, 5-min candle, 2026-05-27 08:35 UTC)");
+    expect(fitCardLine("Claimed: $5  ->  Actually: $5", 880, 19)).toBe("Claimed: $5  ->  Actually: $5");
+    expect(fitCardLine("x".repeat(200), 880, 19).endsWith("…")).toBe(true);
+  });
+});
