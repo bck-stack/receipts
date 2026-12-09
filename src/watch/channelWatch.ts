@@ -15,6 +15,7 @@ import { fetchRetry } from "../net/fetchRetry.js";
 import { captureError } from "../observability.js";
 import { formatCompactTelegramReply } from "../telegram/bot.js";
 import { fetchChannelPosts, type ChannelPost } from "./channelPage.js";
+import { appendWatchIndex } from "./scorecard.js";
 
 export interface WatchKv {
   get(key: string): Promise<string | null>;
@@ -32,6 +33,8 @@ export interface WatchOptions {
   origin: string;
   maxPerRun?: number;
   maxPerDay?: number;
+  /** Spread the day's checks over the day (default true). */
+  paceOverDay?: boolean;
   nowMs?: number;
   fetchFn?: typeof fetch;
   makeId: () => string;
@@ -41,7 +44,7 @@ export interface WatchOptions {
 export interface WatchOutcome {
   channel: string;
   post?: string;
-  status: "checked" | "no_new_post" | "not_checkable" | "recent_token" | "unverifiable" | "daily_cap" | "run_cap" | "error";
+  status: "checked" | "no_new_post" | "not_checkable" | "recent_token" | "unverifiable" | "daily_cap" | "paced" | "run_cap" | "error";
   receipt?: string;
   posted?: boolean;
   error?: string;
@@ -119,10 +122,20 @@ export async function runChannelWatch(opts: WatchOptions): Promise<WatchOutcome[
   let today = Number((await opts.kv.get(dayKey)) || 0);
   let thisRun = 0;
   const outcomes: WatchOutcome[] = [];
+  // The day's checks are spread over the day: by hour h (UTC) at most floor(h * max / 24) + 1
+  // may have run, so the watch keeps checking through the day instead of spending the whole
+  // allowance in the first hours after midnight and then staying silent.
+  const at = new Date(nowMs);
+  const hour = at.getUTCHours() + at.getUTCMinutes() / 60;
+  const pacedLimit = opts.paceOverDay === false ? maxPerDay : Math.min(maxPerDay, Math.floor((hour * maxPerDay) / 24) + 1);
 
   for (const channel of opts.channels) {
     if (today >= maxPerDay) {
       outcomes.push({ channel, status: "daily_cap" });
+      continue;
+    }
+    if (today >= pacedLimit) {
+      outcomes.push({ channel, status: "paced" });
       continue;
     }
     if (thisRun >= maxPerRun) {
@@ -191,6 +204,7 @@ export async function runChannelWatch(opts: WatchOptions): Promise<WatchOutcome[
       await opts.kv.put(`watch:token:${tokenKey(extractClaimsDeterministic(checkTextFor(candidate)).tokenQuery)}`, bundle.id, {
         expirationTtl: TOKEN_REPEAT_SECONDS,
       });
+      await appendWatchIndex(opts.kv, bundle.id);
       today += 1;
       thisRun += 1;
       await opts.kv.put(dayKey, String(today), { expirationTtl: 3 * 86_400 });

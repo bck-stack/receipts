@@ -90,6 +90,7 @@ describe("channel watch", () => {
       origin: "https://receipts.example.com",
       fetchFn,
       makeId: () => `rcpt_w${++n}`,
+      paceOverDay: false,
     };
 
     const first = await runChannelWatch(base);
@@ -101,6 +102,7 @@ describe("channel watch", () => {
     expect(String(telegram[0].body.caption)).toContain("https://t.me/testcalls/8");
     const saved = await store.get("rcpt_w1");
     expect(saved?.inputPost.startsWith("https://t.me/testcalls/8")).toBe(true);
+    expect(JSON.parse(kv.data.get("watch:index") || "[]")).toEqual(["rcpt_w1"]);
     expect(kv.data.get("watch:last:testcalls")).toBe("9");
 
     const second = await runChannelWatch(base);
@@ -147,5 +149,34 @@ describe("published correction on a receipt page", () => {
     expect(html).toContain("buy-alert line");
     expect(html).toContain("still matches the Solana memo");
     expect(renderCorrectionHtml(null)).toBe("");
+  });
+});
+
+describe("channel watch pacing", () => {
+  it("spreads the day's checks over the day instead of spending them after midnight", async () => {
+    const kv = memoryKv();
+    const pageFetch: typeof fetch = async (input) =>
+      String(input).startsWith("https://t.me/s/") ? new Response(channelHtml([{ n: 1, html: "gm" }])) : new Response("nf", { status: 404 });
+    const opts = {
+      channels: ["testcalls"],
+      kv,
+      store: new MemoryBundleStore(),
+      mode: "pro" as const,
+      origin: "https://receipts.example.com",
+      fetchFn: pageFetch,
+      makeId: () => "rcpt_x",
+      maxPerDay: 12,
+    };
+    kv.data.set("watch:count:2026-12-10", "1");
+    // 01:00 UTC: one check already ran today, and only one is allowed before 02:00.
+    const early = await runChannelWatch({ ...opts, nowMs: Date.parse("2026-12-10T01:00:00Z") });
+    expect(early).toEqual([{ channel: "testcalls", status: "paced" }]);
+    // 03:00 UTC: a second check is allowed, so the channel is read.
+    const later = await runChannelWatch({ ...opts, nowMs: Date.parse("2026-12-10T03:00:00Z") });
+    expect(later[0].status).toBe("not_checkable");
+    // 23:30 UTC with 12 done: the daily cap still holds.
+    kv.data.set("watch:count:2026-12-10", "12");
+    const capped = await runChannelWatch({ ...opts, nowMs: Date.parse("2026-12-10T23:30:00Z") });
+    expect(capped[0].status).toBe("daily_cap");
   });
 });

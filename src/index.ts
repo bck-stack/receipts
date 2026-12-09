@@ -1,4 +1,5 @@
 import { parseChannelList, runChannelWatch } from "./watch/channelWatch.js";
+import { buildScorecard, readWatchIndex, watchSourceOf, WATCH_INDEX_KEY, type Scorecard } from "./watch/scorecard.js";
 import * as Sentry from "@sentry/cloudflare";
 import { buildEvidenceBundle, computeBundleSha256, type EvidenceBundle } from "./bundle/canonical.js";
 import { buildWeeklyReport } from "./bundle/report.js";
@@ -27,6 +28,7 @@ import {
   renderSharePage,
   renderVerifyPage,
   renderWeeklyReportPage,
+  renderChannelsPage,
 } from "./web/ui.js";
 import {
   renderLlmsTxt,
@@ -308,11 +310,13 @@ export function createAppHandler(deps: AppDependencies = {}) {
     }
 
     if (request.method === "GET" && url.pathname === "/") {
-      const recent = await store.listRecent(3).catch((caught) => {
+      const recent20 = await store.listRecent(20).catch((caught) => {
         captureError(caught, "index.ts:home-recent", "warning");
         return [] as EvidenceBundle[];
       });
-      return new Response(renderHomePage({ recent, sealing: Boolean((env.SOLANA_WALLET_SECRET || "").trim()), origin: url.origin }), {
+      const recent = recent20.slice(0, 3);
+      const latestWatch = recent20.find((b) => watchSourceOf(b)) ?? null;
+      return new Response(renderHomePage({ recent, latestWatch, sealing: Boolean((env.SOLANA_WALLET_SECRET || "").trim()), origin: url.origin }), {
         status: 200,
         headers: { "Content-Type": "text/html; charset=utf-8" },
       });
@@ -824,6 +828,15 @@ export function createAppHandler(deps: AppDependencies = {}) {
       });
     }
 
+    if (request.method === "GET" && (url.pathname === "/channels" || url.pathname === "/api/channels")) {
+      const card = await loadScorecard(env, store);
+      if (url.pathname === "/api/channels") return Response.json(card);
+      return new Response(renderChannelsPage(card), {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      });
+    }
+
     if (request.method === "GET" && url.pathname === "/recent") {
       const recent = await store.listRecent(50);
       return new Response(renderRecentPage(recent), {
@@ -934,3 +947,28 @@ export default Sentry.withSentry((env: Env) => sentryOptions(env, "receipts@0.1.
     return reportResponse(request, await handleRequest(request, env));
   },
 } satisfies ExportedHandler<Env>);
+
+/**
+ * Every receipt the channel watch made, with corrections marking our own withdrawn checks.
+ * The watch index is merged with the recent list, so receipts made before the index existed
+ * are picked up once and written back.
+ */
+async function loadScorecard(env: Env, store: BundleStore): Promise<Scorecard> {
+  const kv = env.RECEIPTS_KV;
+  const indexIds = kv ? await readWatchIndex(kv) : [];
+  const recent = await store.listRecent(50).catch(() => [] as EvidenceBundle[]);
+  const fromRecent = recent.filter((b) => watchSourceOf(b)).map((b) => b.id);
+  const ids = [...new Set([...indexIds, ...fromRecent])];
+  if (kv && ids.length !== indexIds.length) {
+    await kv.put(WATCH_INDEX_KEY, JSON.stringify(ids)).catch((caught) => captureError(caught, "index.ts:watch-index", "warning"));
+  }
+  const bundles: EvidenceBundle[] = [];
+  const withdrawn = new Set<string>();
+  for (const id of ids) {
+    const b = await store.get(id);
+    if (!b) continue;
+    bundles.push(b);
+    if (kv && (await kv.get(`correction:${id}`))) withdrawn.add(id);
+  }
+  return buildScorecard(bundles, withdrawn);
+}

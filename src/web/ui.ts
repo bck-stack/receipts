@@ -265,6 +265,8 @@ pre { background: #f3f1eb; padding: 11px; border-radius: 6px; overflow-x: auto; 
 table.mini { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 table.mini th, table.mini td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--border); }
 table.mini th { color: var(--muted, #525b68); font-size: 0.78rem; text-transform: uppercase; }
+.live-watch { margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--card, #fff); font-size: 0.92rem; line-height: 1.5; }
+.live-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #1f9d55; margin-right: 8px; vertical-align: 1px; box-shadow: 0 0 0 3px rgba(31,157,85,.18); }
 .mini-list { list-style: none; margin: 0; padding: 0; }
 .mini-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 9px 0; border-top: 1px solid var(--border); font-size: 0.92rem; }
 .mini-list li:first-child { border-top: 0; padding-top: 0; }
@@ -285,6 +287,7 @@ footer { margin-top: 26px; padding-top: 14px; border-top: 1px solid var(--border
 const NAV: Array<[string, string]> = [
   ["/", "Check a post"],
   ["/recent", "Recent"],
+  ["/channels", "Channels"],
   ["/report", "Report"],
   ["/verify", "Verify"],
 ];
@@ -317,6 +320,10 @@ export interface HomePageOptions {
   sealing?: boolean;
   /** Public origin (https://host) for absolute share-card URLs. */
   origin?: string;
+  /** The newest receipt the channel watch made on its own, shown as a live line on top. */
+  latestWatch?: EvidenceBundle | null;
+  /** Clock for "x minutes ago" (tests pass a fixed value). */
+  nowMs?: number;
 }
 
 function renderRecentMiniHtml(bundles: EvidenceBundle[]): string {
@@ -363,6 +370,7 @@ export function renderHomePage(opts: HomePageOptions = {}): string {
     ${topbar("/")}
 
     <main>
+      ${renderLiveWatchHtml(opts.latestWatch ?? null, opts.nowMs ?? Date.now())}
       <h1 class="hero-title">Is that coin post true?</h1>
       <p class="hero-lead">Fact-check any Solana coin post against live CoinGecko numbers in seconds. Every verdict comes with the data behind it and a receipt sealed on Solana.</p>
       <section class="card" aria-label="Check claims">
@@ -1320,6 +1328,111 @@ export function renderNotFoundPage(): string {
         <div class="actions" style="margin-top:0;"><a class="btn-link" href="/">Check a post</a><a class="btn-link secondary" href="/recent">Recent receipts</a></div>
       </section>
     </main>
+  </div>
+</body>
+</html>`;
+}
+
+function agoText(iso: string, nowMs: number): string {
+  const mins = Math.max(0, Math.round((nowMs - Date.parse(iso)) / 60_000));
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 48) return `${hours} h ago`;
+  return `${Math.round(hours / 24)} days ago`;
+}
+
+/** One line above the hero: the latest post the watch checked on its own, with a link to the report card. */
+export function renderLiveWatchHtml(bundle: EvidenceBundle | null, nowMs: number): string {
+  if (!bundle) return "";
+  const m = bundle.inputPost.match(/^https:\/\/t\.me\/([A-Za-z0-9_]+)\/(\d+)\s/);
+  if (!m) return "";
+  const settled = bundle.verdicts.filter((v) => v.verdict !== "UNVERIFIABLE");
+  const wrong = settled.filter((v) => v.verdict === "FALSE" || v.verdict === "MISLEADING").length;
+  const verdictText = wrong
+    ? `${wrong} of ${settled.length} claim${settled.length === 1 ? "" : "s"} did not hold up`
+    : `${settled.length} claim${settled.length === 1 ? "" : "s"} held up`;
+  return `<p class="live-watch"><span class="live-dot" aria-hidden="true"></span><strong>Checked on its own ${escapeHtml(agoText(bundle.createdAt, nowMs))}:</strong> a ${escapeHtml(displaySymbol(bundle.token.symbol))} post in <a href="https://t.me/${escapeHtml(m[1])}/${escapeHtml(m[2])}" target="_blank" rel="noreferrer">t.me/${escapeHtml(m[1])}</a>, ${escapeHtml(verdictText)}. <a href="/r/${encodeURIComponent(bundle.id)}">Receipt</a> · <a href="/channels">Channel report card</a></p>`;
+}
+
+export function renderChannelsPage(card: {
+  generatedAt: string;
+  since: string | null;
+  totalChecks: number;
+  channels: Array<{
+    channel: string;
+    checks: number;
+    claims: { TRUE: number; MISLEADING: number; FALSE: number; UNVERIFIABLE: number };
+    settled: number;
+    heldUpPct: number | null;
+    lastCheckedAt: string | null;
+    receipts: Array<{ id: string; createdAt: string; symbol: string; postUrl: string; verdicts: string[] }>;
+  }>;
+  withdrawn: Array<{ id: string; createdAt: string; symbol: string; postUrl: string }>;
+}): string {
+  const rows = card.channels
+    .map(
+      (c) => `<tr><td><a href="https://t.me/${escapeHtml(c.channel)}" target="_blank" rel="noreferrer"><strong>t.me/${escapeHtml(c.channel)}</strong></a></td><td>${c.checks}</td><td>${c.settled}</td><td>${c.claims.TRUE}</td><td>${c.claims.MISLEADING}</td><td>${c.claims.FALSE}</td><td><strong>${c.heldUpPct === null ? "–" : `${c.heldUpPct}%`}</strong></td><td>${c.claims.UNVERIFIABLE}</td></tr>`
+    )
+    .join("");
+  const lists = card.channels
+    .map((c) => {
+      const items = c.receipts
+        .map((r) => {
+          const t = r.verdicts.filter((v) => v === "TRUE").length;
+          const bad = r.verdicts.filter((v) => v === "FALSE" || v === "MISLEADING").length;
+          const settled = r.verdicts.filter((v) => v !== "UNVERIFIABLE").length;
+          return `<li><span class="token-pill">${escapeHtml(displaySymbol(r.symbol))}</span><a href="/r/${encodeURIComponent(r.id)}">${t} held up, ${bad} did not (${settled} checkable)</a><span class="when">${escapeHtml(formatUtcTime(r.createdAt))} · <a href="${escapeHtml(r.postUrl)}" target="_blank" rel="noreferrer">post</a></span></li>`;
+        })
+        .join("");
+      return `<section class="card"><h2 class="section-h">t.me/${escapeHtml(c.channel)}</h2><ul class="mini-list">${items}</ul></section>`;
+    })
+    .join("");
+  const withdrawn = card.withdrawn.length
+    ? `<section class="card"><h2 class="section-h">Withdrawn by us</h2><p class="sub">Checks where Receipts misread the post. Each one carries a published correction on its receipt page and is left out of the counts above; the sealed receipt itself is unchanged.</p><ul class="mini-list">${card.withdrawn
+        .map(
+          (r) =>
+            `<li><span class="token-pill">${escapeHtml(displaySymbol(r.symbol))}</span><a href="/r/${encodeURIComponent(r.id)}">receipt with correction</a><span class="when">${escapeHtml(formatUtcTime(r.createdAt))} · <a href="${escapeHtml(r.postUrl)}" target="_blank" rel="noreferrer">post</a></span></li>`
+        )
+        .join("")}</ul></section>`
+    : "";
+  const sinceText = card.since ? escapeHtml(formatUtcTime(card.since)) : "–";
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Channel report card — Receipts</title>
+  ${FAVICON_LINK}
+  <style>
+    ${SHARED_CSS}
+    .tbl-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); font-size: 0.92rem; white-space: nowrap; }
+    th { font-size: 0.8rem; text-transform: uppercase; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    ${topbar("/channels")}
+    <main>
+      <section class="card hero-card">
+        <h1 class="hero-headline" style="margin-top:0;">Channel report card</h1>
+        <p class="sub">Receipts reads public Telegram call channels on its own and checks the claims in their posts against CoinGecko. This page adds up every one of those checks, per channel. A claim "held up" when CoinGecko's number matched it within the fixed tolerances; claims CoinGecko cannot settle are counted apart and never against the channel.</p>
+        <p class="sub"><strong>${card.totalChecks}</strong> posts checked on their own since ${sinceText} UTC · every row links to its sealed receipt.</p>
+        <div class="tbl-wrap"><table>
+          <tr><th>Channel</th><th>Posts checked</th><th>Checkable claims</th><th>Held up</th><th>Misleading</th><th>False</th><th>Held up %</th><th>Can't check</th></tr>
+          ${rows || `<tr><td colspan="8">No checks yet.</td></tr>`}
+        </table></div>
+        <p class="sub" style="margin-top:10px;">Small samples move a lot: read the percentage together with the number of claims behind it.</p>
+      </section>
+      ${lists}
+      ${withdrawn}
+    </main>
+    <footer>
+      <span>Data by CoinGecko API · sealed on Solana</span>
+      <a href="/api/channels">JSON</a>
+    </footer>
   </div>
 </body>
 </html>`;
