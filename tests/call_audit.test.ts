@@ -208,3 +208,17 @@ describe("caller report card", () => {
     expect(page).toContain("t.me/SIGNALCALLS");
   });
 });
+
+describe("receipt source line", () => {
+  it("names the call-tracker post and the caller's post on an audit receipt", async () => {
+    const { renderWatchSourceLine } = await import("../src/web/ui.js");
+    const client = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch(candlesAround(705_900, 761_000, 3_230_000)), maxRetries: 0 });
+    const ach = parseAchievement(ALM_TEXT, ALM_LINKS, achievementPost.url)!;
+    const r = await auditCall({ achievement: ach, achievementPost, call: callPost, client, nowMs: ACH_AT * 1000, makeId: () => "rcpt_s", store: new MemoryBundleStore() });
+    if (typeof r === "string") throw new Error(r);
+    const line = renderWatchSourceLine(r.bundle);
+    expect(line).toContain("Audited on its own");
+    expect(line).toContain("t.me/SIGNALCALLS/38471");
+    expect(line).toContain("t.me/SIGNALCALLS/38455");
+  });
+});

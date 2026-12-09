@@ -651,7 +651,12 @@ export function renderWatchSourceLine(bundle: EvidenceBundle): string {
   const m = bundle.inputPost.match(/^https:\/\/t\.me\/([A-Za-z0-9_]+)\/(\d+)\s/);
   if (!m) return "";
   const url = `https://t.me/${m[1]}/${m[2]}`;
-  return `<p class="sub">Found and checked on its own by the channel watch · <a href="${escapeHtml(url)}" target="_blank" rel="noreferrer">t.me/${escapeHtml(m[1])}/${escapeHtml(m[2])}</a></p>`;
+  const link = (u: string, label: string) => `<a href="${escapeHtml(u)}" target="_blank" rel="noreferrer">${escapeHtml(label)}</a>`;
+  const brag = bundle.inputPost.match(/Call audit of (https:\/\/t\.me\/([A-Za-z0-9_]+)\/(\d+)):/);
+  if (brag) {
+    return `<p class="sub">Audited on its own: the call-tracker post ${link(brag[1], `t.me/${brag[2]}/${brag[3]}`)} credits this call · caller's post ${link(url, `t.me/${m[1]}/${m[2]}`)}</p>`;
+  }
+  return `<p class="sub">Found and checked on its own by the channel watch · ${link(url, `t.me/${m[1]}/${m[2]}`)}</p>`;
 }
 
 /**
