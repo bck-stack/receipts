@@ -41,7 +41,7 @@ export interface WatchOptions {
 export interface WatchOutcome {
   channel: string;
   post?: string;
-  status: "checked" | "no_new_post" | "not_checkable" | "unverifiable" | "daily_cap" | "run_cap" | "error";
+  status: "checked" | "no_new_post" | "not_checkable" | "recent_token" | "unverifiable" | "daily_cap" | "run_cap" | "error";
   receipt?: string;
   posted?: boolean;
   error?: string;
@@ -49,6 +49,12 @@ export interface WatchOutcome {
 
 /** Checkable posts tried per channel per run before giving up until the next run. */
 const MAX_TRIES = 3;
+/** A token is checked again by the watch only after this long. */
+const TOKEN_REPEAT_SECONDS = 24 * 3600;
+
+function tokenKey(q: { address?: string | null; ticker?: string | null }): string {
+  return (q.address || `ticker:${q.ticker || ""}`).toLowerCase();
+}
 
 export function parseChannelList(raw: string | undefined): string[] {
   return (raw || "")
@@ -136,12 +142,25 @@ export async function runChannelWatch(opts: WatchOptions): Promise<WatchOutcome[
       // (at most MAX_TRIES) and the first with a claim CoinGecko can settle becomes a receipt; a
       // check where every claim is unverifiable is neither sealed nor posted.
       await opts.kv.put(lastKey, String(fresh[fresh.length - 1].number));
-      const candidates = [...fresh]
-        .reverse()
-        .filter((p) => isCheckable(extractClaimsDeterministic(checkTextFor(p))))
-        .slice(0, MAX_TRIES);
+      // A token checked in the last 24 hours is skipped: buy-alert channels repeat the same few
+      // tokens all day, and the group should see different tokens, not the same one every run.
+      const candidates: ChannelPost[] = [];
+      const tokensInRun = new Set<string>();
+      let skippedRecent = 0;
+      for (const p of [...fresh].reverse()) {
+        const ex = extractClaimsDeterministic(checkTextFor(p));
+        if (!isCheckable(ex)) continue;
+        const token = tokenKey(ex.tokenQuery);
+        if (tokensInRun.has(token) || (await opts.kv.get(`watch:token:${token}`))) {
+          skippedRecent += 1;
+          continue;
+        }
+        tokensInRun.add(token);
+        candidates.push(p);
+        if (candidates.length >= MAX_TRIES) break;
+      }
       if (candidates.length === 0) {
-        outcomes.push({ channel, post: fresh[fresh.length - 1].url, status: "not_checkable" });
+        outcomes.push({ channel, post: fresh[fresh.length - 1].url, status: skippedRecent > 0 ? "recent_token" : "not_checkable" });
         continue;
       }
       let checked: { candidate: ChannelPost; result: NonNullable<Awaited<ReturnType<typeof runExtractedCheck>>> } | null = null;
@@ -169,6 +188,9 @@ export async function runChannelWatch(opts: WatchOptions): Promise<WatchOutcome[
       }
       const { candidate } = checked;
       const { bundle, snapshot, verdicts } = checked.result;
+      await opts.kv.put(`watch:token:${tokenKey(extractClaimsDeterministic(checkTextFor(candidate)).tokenQuery)}`, bundle.id, {
+        expirationTtl: TOKEN_REPEAT_SECONDS,
+      });
       today += 1;
       thisRun += 1;
       await opts.kv.put(dayKey, String(today), { expirationTtl: 3 * 86_400 });

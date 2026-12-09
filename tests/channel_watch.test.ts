@@ -107,6 +107,14 @@ describe("channel watch", () => {
     expect(second[0].status).toBe("no_new_post");
     expect(telegram).toHaveLength(1);
 
+    // The same post seen again (as when a channel repeats a token): the token was checked in
+    // the last 24 hours, so nothing is checked or posted.
+    expect(kv.data.get(`watch:token:${JUP.toLowerCase()}`)).toBe("rcpt_w1");
+    kv.data.delete("watch:last:testcalls");
+    const repeat = await runChannelWatch(base);
+    expect(repeat[0].status).toBe("recent_token");
+    expect(telegram).toHaveLength(1);
+
     kv.data.delete("watch:last:testcalls");
     const capped = await runChannelWatch({ ...base, maxPerDay: 1 });
     expect(capped[0].status).toBe("daily_cap");
