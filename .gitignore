@@ -21,3 +21,5 @@ runs/*/raw/
 
 .vercel
 .env*
+
+.watch-secret.local

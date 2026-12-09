@@ -1,10 +1,9 @@
-import { buildEvidenceBundle, type EvidenceBundle } from "../bundle/canonical.js";
+import type { EvidenceBundle } from "../bundle/canonical.js";
 import type { BundleStore } from "../bundle/store.js";
-import { resolveTokenEvidence } from "../checker/resolver.js";
 import { evaluateAllClaims } from "../checker/verdict.js";
 import { extractClaimsDeterministic } from "../claims/extractor.js";
+import { runExtractedCheck } from "../checker/runCheck.js";
 import { expandXPostLink, findXPostLink, XPostUnavailableError } from "../claims/xpost.js";
-import { CoinGeckoClient } from "../coingecko/client.js";
 import type { CoinGeckoMode } from "../coingecko/types.js";
 import { captureError } from "../observability.js";
 import { fetchRetry } from "../net/fetchRetry.js";
@@ -252,25 +251,17 @@ export async function handleTelegramWebhook(params: {
   history.push(nowMs);
   params.state.replyTimestampsByChat.set(chatId, history);
 
-  const cgClient = new CoinGeckoClient({
+  const { bundle, snapshot, verdicts } = await runExtractedCheck({
+    extracted,
+    inputPost,
     mode: params.mode,
     apiKey: params.apiKey,
     fetchFn,
+    nowMs,
+    makeId: params.makeId ?? randomReceiptId,
+    sealFn: params.sealFn,
+    store: params.store,
   });
-
-  const snapshot = await resolveTokenEvidence(cgClient, extracted.tokenQuery, {
-    includeTrending: extracted.claims.some((c) => c.type === "trending"),
-  });
-  const verdicts = evaluateAllClaims(extracted.claims, snapshot, nowMs);
-  const id = params.makeId ? params.makeId() : randomReceiptId();
-  const built = await buildEvidenceBundle({
-    id,
-    inputPost,
-    snapshot,
-    verdicts,
-  });
-  const bundle = params.sealFn ? await params.sealFn(built) : built;
-  await params.store.put(bundle);
 
   const replyText = formatCompactTelegramReply({
     symbol: snapshot.symbol,

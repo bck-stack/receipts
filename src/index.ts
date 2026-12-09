@@ -1,3 +1,4 @@
+import { parseChannelList, runChannelWatch } from "./watch/channelWatch.js";
 import * as Sentry from "@sentry/cloudflare";
 import { buildEvidenceBundle, computeBundleSha256, type EvidenceBundle } from "./bundle/canonical.js";
 import { buildWeeklyReport } from "./bundle/report.js";
@@ -71,6 +72,13 @@ export interface Env {
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
   TELEGRAM_ADMIN_IDS?: string;
+  /** Public Telegram channels the channel watch reads, comma-separated (e.g. "SolTrending,SIGNALCALLS"). */
+  WATCH_CHANNELS?: string;
+  /** Where the watch posts its verdicts (e.g. "@receipts_check"). */
+  WATCH_CHAT_ID?: string;
+  /** Bearer secret for POST /api/cron/watch (the 15-minute timer). */
+  WATCH_CRON_SECRET?: string;
+  WATCH_MAX_PER_DAY?: string;
   /** Cloudflare rate-limiting binding (see `[[ratelimits]]` in wrangler.toml). */
   CHECK_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
   /** Solana USDC address that receives x402 agent check payments. */
@@ -662,6 +670,32 @@ export function createAppHandler(deps: AppDependencies = {}) {
         if (clientIp) checkReq.headers.set("cf-connecting-ip", clientIp);
         return handleRequest(checkReq, env);
       });
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/cron/watch") {
+      const secret = (env.WATCH_CRON_SECRET || "").trim();
+      if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
+        return Response.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      const channels = parseChannelList(env.WATCH_CHANNELS);
+      if (!env.RECEIPTS_KV || channels.length === 0) {
+        return Response.json({ ok: true, outcomes: [], note: "watch not configured" });
+      }
+      const outcomes = await runChannelWatch({
+        channels,
+        kv: env.RECEIPTS_KV,
+        store,
+        mode: resolveMode(env),
+        apiKey: env.COINGECKO_API_KEY,
+        botToken: env.TELEGRAM_BOT_TOKEN,
+        chatId: env.WATCH_CHAT_ID,
+        origin: url.origin,
+        maxPerDay: Number(env.WATCH_MAX_PER_DAY || 12) || 12,
+        fetchFn: deps.fetchFn,
+        makeId: makeBundleId,
+        sealFn: (bundle) => sealIfConfigured(bundle, env, deps, "index.ts:seal-watch"),
+      });
+      return Response.json({ ok: true, outcomes });
     }
 
     if (request.method === "POST" && url.pathname === "/api/telegram/webhook") {
