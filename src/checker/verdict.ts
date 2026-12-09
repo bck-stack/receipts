@@ -170,7 +170,30 @@ export function checkSingleClaim(
     }
 
     case "market_cap": {
-      const obs = Number(attrs.market_cap_usd ?? topPool?.attributes.market_cap_usd);
+      let obs = Number(attrs.market_cap_usd ?? topPool?.attributes.market_cap_usd);
+      let viaFdv = false;
+      // CoinGecko lists most pump.fun tokens without a market cap, only an FDV. A pump.fun mint
+      // puts its whole fixed supply into circulation at launch (no team or vesting allocation),
+      // so for those tokens the FDV is the market cap; the verdict says which figure it used.
+      if ((!Number.isFinite(obs) || obs === 0) && snap.address.endsWith("pump")) {
+        const fdv = Number(attrs.fdv_usd ?? topPool?.attributes.fdv_usd);
+        if (Number.isFinite(fdv) && fdv > 0) {
+          obs = fdv;
+          viaFdv = true;
+        }
+      }
+      if (viaFdv && claim.value != null) {
+        const okFdv = compareNumeric(claim.value, obs, claim.comparator, CHECKER_TOLERANCES.numericRelative);
+        return {
+          claim,
+          verdict: okFdv ? "TRUE" : "FALSE",
+          claimedDisplay: withComparator(claim.comparator, formatUsd(claim.value)),
+          observedDisplay: `${formatUsd(obs)} (FDV; a pump.fun token's whole supply circulates)`,
+          observedValue: obs,
+          reason: `${numericReason("Market cap now (CoinGecko FDV: a pump.fun mint's fixed supply all circulates)", obs, claim.value, claim.comparator, okFdv, formatUsd)}`,
+          ...baseMeta,
+        };
+      }
       if (!Number.isFinite(obs) || obs === 0 || claim.value == null) {
         return {
           claim,

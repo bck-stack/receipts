@@ -149,6 +149,19 @@ team is fully doxxed`);
     ).rejects.toThrow(TokenResolutionError);
   });
 
+  it("judges a pump.fun token's market cap against its FDV and says so; other tokens keep an empty market cap unverifiable", async () => {
+    const client = makeFixtureClient();
+    const snap = await resolveTokenEvidence(client, { address: BUFFETT, ticker: "BUFFETT" });
+    const [near] = evaluateAllClaims(extractClaimsDeterministic(`$BUFFETT ${BUFFETT} market cap $48K`).claims, snap);
+    expect(near.verdict).toBe("TRUE");
+    expect(near.observedDisplay).toContain("FDV");
+    const [far] = evaluateAllClaims(extractClaimsDeterministic(`$BUFFETT ${BUFFETT} market cap $5M`).claims, snap);
+    expect(far.verdict).toBe("FALSE");
+    const notPump = { ...snap, address: BUFFETT.replace(/pump$/, "abcd") };
+    const [other] = evaluateAllClaims(extractClaimsDeterministic(`$BUFFETT ${BUFFETT} market cap $48K`).claims, notPump);
+    expect(other.verdict).toBe("UNVERIFIABLE");
+  });
+
   it("falls back to template sentence if LLM injects ungrounded numbers", async () => {
     const client = makeFixtureClient();
     const snap = await resolveTokenEvidence(client, { address: JUP, ticker: "JUP" });
