@@ -343,7 +343,7 @@ export function renderBragFindingHtml(cs: CallSummary | null | undefined): strin
   const span = cs.firstBragAt && cs.lastBragAt ? ` posted ${escapeHtml(dm(cs.firstBragAt))} to ${escapeHtml(dm(cs.lastBragAt))}` : "";
   return `<section class="brag-finding" aria-label="What a brag is worth">
         <p class="brag-k">What a brag is worth</p>
-        <p class="brag-t">Receipts audited <strong>${cs.audits}</strong> "x17 call" brags by ${cs.callers} callers${span}. The numbers in them held up <strong>${heldPct}%</strong> of the time, yet a follower who bought at the call and still holds is at <strong>x${cs.medianHoldMultiple}</strong> (median), and <strong>${downPct}%</strong> are below their entry.</p>
+        <p class="brag-t">Receipts audited <strong>${cs.audits.toLocaleString("en-US")}</strong> "x17 call" brags by ${cs.callers} callers${span}. The numbers in them held up <strong>${heldPct}%</strong> of the time, yet a follower who bought at the call and still holds is at <strong>x${cs.medianHoldMultiple}</strong> (median), and <strong>${downPct}%</strong> are below their entry.</p>
         <a class="brag-link" href="/channels#findings">See every caller and receipt</a>
       </section>`;
 }
@@ -1463,21 +1463,23 @@ export function renderChannelsPage(card: {
   const cs = card.callSummary;
   const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "–");
   const xm = (v: number | null | undefined) => (v === null || v === undefined ? "–" : `x${v}`);
-  const day = (iso: string | null) => (iso ? escapeHtml(iso.slice(0, 10)) : "–");
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const day = (iso: string | null) => (iso ? escapeHtml(`${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`) : "–");
+  const n = (v: number) => v.toLocaleString("en-US");
   const findings =
     cs && cs.audits > 0
       ? `<section class="card hero-card" id="findings">
         <h1 class="hero-headline" style="margin-top:0;">What a brag is worth</h1>
-        <p class="sub"><strong>${cs.audits}</strong> "x17 call" brags by <strong>${cs.callers}</strong> callers${cs.firstBragAt ? `, posted by the call tracker from ${day(cs.firstBragAt)} to ${day(cs.lastBragAt ?? null)}` : ""}, each checked against CoinGecko's price history and sealed on Solana. The calls behind them were posted from ${day(cs.firstCallAt)} to ${day(cs.lastCallAt)}; one receipt per caller and token.</p>
+        <p class="sub"><strong>${n(cs.audits)}</strong> "x17 call" brags by <strong>${n(cs.callers)}</strong> callers${cs.firstBragAt ? `, posted by the call tracker from ${day(cs.firstBragAt)} to ${day(cs.lastBragAt ?? null)}` : ""}, each checked against CoinGecko's price history and sealed on Solana. The calls behind them were posted from ${day(cs.firstCallAt)} to ${day(cs.lastCallAt)}; one receipt per caller and token.</p>
         <div class="stat-grid">
           <div class="stat"><div class="stat-n">${xm(cs.medianClaimedMultiple)}</div><div class="stat-l">median multiple the brags claim</div></div>
           <div class="stat"><div class="stat-n">${xm(cs.medianMeasuredPeakMultiple)}</div><div class="stat-l">median peak measured from the call</div></div>
           <div class="stat"><div class="stat-n">${xm(cs.medianHoldMultiple)}</div><div class="stat-l">median for a follower still holding at the audit</div></div>
-          <div class="stat"><div class="stat-n">${pct(cs.holdersDown, cs.holdKnown)}</div><div class="stat-l">of followers holding are below their entry (${cs.holdersDown} of ${cs.holdKnown})</div></div>
+          <div class="stat"><div class="stat-n">${pct(cs.holdersDown, cs.holdKnown)}</div><div class="stat-l">of followers holding are below their entry (${n(cs.holdersDown)} of ${n(cs.holdKnown)})</div></div>
         </div>
         <ul class="findings">
-          <li>The peak in the brag held up in <strong>${cs.peakHeld} of ${cs.peakSettled}</strong> (${pct(cs.peakHeld, cs.peakSettled)}): the token really got there.</li>
-          <li>The entry held up in <strong>${cs.entryHeld} of ${cs.entrySettled}</strong> (${pct(cs.entryHeld, cs.entrySettled)}). In <strong>${cs.entryClaimedTooLow}</strong> the token already traded higher than the brag says when the call went out, so the multiple was inflated.</li>
+          <li>The peak in the brag held up in <strong>${n(cs.peakHeld)} of ${n(cs.peakSettled)}</strong> (${pct(cs.peakHeld, cs.peakSettled)}): the token really got there.</li>
+          <li>The entry held up in <strong>${n(cs.entryHeld)} of ${n(cs.entrySettled)}</strong> (${pct(cs.entryHeld, cs.entrySettled)}). In <strong>${cs.entryClaimedTooLow}</strong> the token already traded higher than the brag says when the call went out, so the multiple was inflated.</li>
           <li><strong>${cs.entryUnverifiable}</strong> calls came before any pool CoinGecko tracks had traded; their entry cannot be checked and never counts against the caller.</li>
         </ul>
         <p class="sub">The brags come from a call-tracker channel that only posts winners, so this is a sample of the calls that are advertised, not of every call. "Holding" uses the market cap at the moment of each audit.</p>
@@ -1500,12 +1502,12 @@ export function renderChannelsPage(card: {
         .join(" · ")}</p>`
     : "";
   const copySection = copies.length
-    ? `<section class="card" id="same-post"><h2 class="section-h">Same post, different callers</h2><p class="sub">Calls whose text matches word for word, posted by different callers within two minutes. A copy is not proof of one owner; the posts are linked so you can compare them.</p>${repeatHtml}<ul class="mini-list">${copies
+    ? `<section class="card" id="same-post"><h2 class="section-h">Same post, different callers</h2><p class="sub">Calls whose text matches word for word, posted by different callers within two minutes. A copy is not proof of one owner; the posts are linked so you can compare them.</p>${repeatHtml}<ul class="copy-list">${copies
         .map(
           (g) =>
-            `<li><span class="when">${escapeHtml(formatUtcTime(g.postedAt))}</span> ${g.receipts
-              .map((r) => `<a href="${escapeHtml(r.callUrl)}" target="_blank" rel="noreferrer">t.me/${escapeHtml(r.caller)}</a> (<a href="/r/${encodeURIComponent(r.id)}">receipt</a>)`)
-              .join(" · ")}<div class="sub" style="margin:4px 0 0;">"${escapeHtml(g.snippet)}"</div></li>`
+            `<li class="copy-item"><div><span class="when">${escapeHtml(formatUtcTime(g.postedAt))}</span> · ${g.receipts
+              .map((r) => `<a href="${escapeHtml(r.callUrl)}" target="_blank" rel="noreferrer">t.me/${escapeHtml(r.caller)}</a>&nbsp;(<a href="/r/${encodeURIComponent(r.id)}">receipt</a>)`)
+              .join(" · ")}</div><div class="copy-text">"${escapeHtml(g.snippet)}"</div></li>`
         )
         .join("")}</ul></section>`
     : "";
@@ -1565,6 +1567,9 @@ export function renderChannelsPage(card: {
     .stat-n { font-size: 1.7rem; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
     .stat-l { font-size: 0.84rem; color: var(--muted); margin-top: 2px; }
     .findings { margin: 6px 0 8px; padding-left: 1.2rem; line-height: 1.6; }
+    .copy-list { list-style: none; margin: 10px 0 0; padding: 0; }
+    .copy-item { display: block; padding: 10px 0; border-top: 1px solid var(--border); font-size: 0.92rem; line-height: 1.55; }
+    .copy-text { margin-top: 4px; color: var(--muted); overflow-wrap: anywhere; }
     @media (max-width: 720px) { .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   </style>
 </head>
