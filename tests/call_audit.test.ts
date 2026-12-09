@@ -355,3 +355,17 @@ describe("what a brag is worth", () => {
     expect(again.outcomes).toEqual([]);
   });
 });
+
+describe("home page finding", () => {
+  it("states the finding only with enough audits", async () => {
+    const { renderBragFindingHtml } = await import("../src/web/ui.js");
+    const cs = { audits: 600, callers: 160, entrySettled: 560, entryHeld: 550, entryClaimedTooLow: 5, entryUnverifiable: 40, peakSettled: 600, peakHeld: 580, medianClaimedMultiple: 3, medianMeasuredPeakMultiple: 4.4, medianHoldMultiple: 0.24, holdKnown: 560, holdersDown: 392, firstCallAt: null, lastCallAt: null, firstBragAt: "2026-12-01T00:00:00Z", lastBragAt: "2026-12-09T20:00:00Z" };
+    const html = renderBragFindingHtml(cs);
+    expect(html).toContain("<strong>600</strong>");
+    expect(html).toContain("<strong>97%</strong>");
+    expect(html).toContain("x0.24");
+    expect(html).toContain("<strong>70%</strong>");
+    expect(renderBragFindingHtml({ ...cs, audits: 10 })).toBe("");
+    expect(renderBragFindingHtml(null)).toBe("");
+  });
+});

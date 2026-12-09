@@ -266,6 +266,10 @@ pre { background: #f3f1eb; padding: 11px; border-radius: 6px; overflow-x: auto; 
 table.mini { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 table.mini th, table.mini td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--border); }
 table.mini th { color: var(--muted, #525b68); font-size: 0.78rem; text-transform: uppercase; }
+.brag-finding { margin: 6px 0 18px; padding: 14px 16px; border: 1px solid var(--border); border-left: 4px solid #126b3d; border-radius: 10px; background: var(--card, #fff); }
+.brag-k { margin: 0 0 4px; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #126b3d; }
+.brag-t { margin: 0; font-size: 0.98rem; line-height: 1.5; }
+.brag-link { display: inline-block; margin-top: 6px; font-weight: 600; font-size: 0.92rem; }
 .live-watch { margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--card, #fff); font-size: 0.92rem; line-height: 1.5; }
 .live-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #1f9d55; margin-right: 8px; vertical-align: 1px; box-shadow: 0 0 0 3px rgba(31,157,85,.18); }
 .mini-list { list-style: none; margin: 0; padding: 0; }
@@ -325,6 +329,21 @@ export interface HomePageOptions {
   latestWatch?: EvidenceBundle | null;
   /** Clock for "x minutes ago" (tests pass a fixed value). */
   nowMs?: number;
+  /** All call audits added up (from the cached report), shown as the finding under the title. */
+  callSummary?: CallSummary | null;
+}
+
+/** One line under the title: what the call audits found, with a link to the full report. */
+export function renderBragFindingHtml(cs: CallSummary | null | undefined): string {
+  if (!cs || cs.audits < 50 || !cs.entrySettled || !cs.holdKnown || cs.medianHoldMultiple === null) return "";
+  const heldPct = Math.round(((cs.entryHeld + cs.peakHeld) / (cs.entrySettled + cs.peakSettled)) * 100);
+  const downPct = Math.round((cs.holdersDown / cs.holdKnown) * 100);
+  const span = cs.firstBragAt && cs.lastBragAt ? ` posted ${escapeHtml(cs.firstBragAt.slice(5, 10))} to ${escapeHtml(cs.lastBragAt.slice(5, 10))}` : "";
+  return `<section class="brag-finding" aria-label="What a brag is worth">
+        <p class="brag-k">What a brag is worth</p>
+        <p class="brag-t">Receipts audited <strong>${cs.audits}</strong> "x17 call" brags by ${cs.callers} callers${span}. The numbers in them held up <strong>${heldPct}%</strong> of the time, yet a follower who bought at the call and still holds is at <strong>x${cs.medianHoldMultiple}</strong> (median), and <strong>${downPct}%</strong> are below their entry.</p>
+        <a class="brag-link" href="/channels#findings">See every caller and receipt</a>
+      </section>`;
 }
 
 function renderRecentMiniHtml(bundles: EvidenceBundle[]): string {
@@ -374,6 +393,7 @@ export function renderHomePage(opts: HomePageOptions = {}): string {
       ${renderLiveWatchHtml(opts.latestWatch ?? null, opts.nowMs ?? Date.now())}
       <h1 class="hero-title">Is that coin post true?</h1>
       <p class="hero-lead">Fact-check any Solana coin post against live CoinGecko numbers in seconds. Every verdict comes with the data behind it and a receipt sealed on Solana.</p>
+      ${renderBragFindingHtml(opts.callSummary)}
       <section class="card" aria-label="Check claims">
         <form id="check-form">
           <label for="post-input">Paste a crypto post, an X post link, a token address, or $TICKER with claims</label>

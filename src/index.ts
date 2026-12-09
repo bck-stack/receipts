@@ -335,7 +335,17 @@ export function createAppHandler(deps: AppDependencies = {}) {
       });
       const recent = recent20.slice(0, 3);
       const latestWatch = recent20.find((b) => watchSourceOf(b)) ?? null;
-      return new Response(renderHomePage({ recent, latestWatch, sealing: Boolean((env.SOLANA_WALLET_SECRET || "").trim()), origin: url.origin }), {
+      // Only the cached report: the home page never rebuilds it.
+      let callSummary = null;
+      const cachedRaw = env.RECEIPTS_KV ? await env.RECEIPTS_KV.get(SCORECARD_CACHE_KEY).catch(() => null) : null;
+      if (cachedRaw) {
+        try {
+          callSummary = (JSON.parse(cachedRaw) as Scorecard).callSummary ?? null;
+        } catch {
+          callSummary = null;
+        }
+      }
+      return new Response(renderHomePage({ recent, latestWatch, callSummary, sealing: Boolean((env.SOLANA_WALLET_SECRET || "").trim()), origin: url.origin }), {
         status: 200,
         headers: { "Content-Type": "text/html; charset=utf-8" },
       });
