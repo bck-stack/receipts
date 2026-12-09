@@ -12,7 +12,23 @@ export interface ChannelPost {
   text: string;
   /** Token mint named in the post's links (Jupiter, pump.fun, Birdeye, Solscan token pages). */
   mint: string | null;
+  /** Every link in the post's text, in order. */
+  links: string[];
   postedAt: string | null;
+}
+
+/** The hrefs of a post's text, with HTML entities decoded. */
+export function linksOf(html: string): string[] {
+  return (html.match(/href="[^"]+"/g) ?? []).map((h) => h.slice(6, -1).replace(/&amp;/g, "&"));
+}
+
+/** One post by number, read from the channel's web preview page that ends with it. */
+export async function fetchChannelPost(channel: string, number: number, fetchFn: typeof fetch = fetch): Promise<ChannelPost | null> {
+  const res = await fetchFn(`https://t.me/s/${encodeURIComponent(channel)}?before=${number + 1}`, {
+    headers: { "user-agent": "Mozilla/5.0 (compatible; ReceiptsBot/1.0; +https://receipts-check.vercel.app)" },
+  });
+  if (!res.ok) throw new Error(`t.me/s/${channel} answered HTTP ${res.status}`);
+  return parseChannelPage(await res.text()).find((p) => p.number === number) ?? null;
 }
 
 const MINT_LINK_PATTERNS = [
@@ -74,6 +90,7 @@ export function parseChannelPage(html: string): ChannelPost[] {
       url: `https://t.me/${channel}/${number}`,
       text,
       mint: mintFromLinks(textMatch[1]),
+      links: linksOf(textMatch[1]),
       postedAt: timeMatch ? new Date(timeMatch[1]).toISOString() : null,
     });
   }

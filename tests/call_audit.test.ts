@@ -1,0 +1,189 @@
+import { describe, expect, it } from "vitest";
+import { parseAchievement, parseUsdAmount, callUrlFromLinks, addressFromLinks } from "../src/calls/achievement.js";
+import { auditCall, pickPool } from "../src/calls/audit.js";
+import { runCallWatch, formatCallCaption } from "../src/calls/watchCalls.js";
+import { CoinGeckoClient } from "../src/coingecko/client.js";
+import { MemoryBundleStore } from "../src/bundle/store.js";
+import { computeBundleSha256 } from "../src/bundle/canonical.js";
+import type { ChannelPost } from "../src/watch/channelPage.js";
+
+// Real posts, 8-9 Dec 2026 (t.me/SIGNALCALLS/38471, t.me/spydefi/1678200 and 1678204).
+const ALM_TEXT = `Achievement Unlocked: x4! 🖖
+
+@SIGNALCALLS made a x4+ call on Asian Lives Mat....
+
+$705K ➡️ $3.1M
+
+👁 View Call 📊 View Stats
+
+🔸 RIVER - TRENDING #1`;
+const ALM_LINKS = [
+  "https://t.me/SIGNALCALLS",
+  "https://t.me/spydefi_bot?start=0x435d3b5ae24181a5a0423c7c22ccdb0e66967777",
+  "https://t.me/SIGNALCALLS/38455",
+  "https://t.me/SpyDefi_bot?start=tgSIGNALCALLStelegram-1001712874965",
+  "https://t.me/spydefi/1467624",
+];
+const ALPHA_TEXT = `Achievement Unlocked: Alpha caller! 🐺
+
+Belgian Malinoi... first posted by @dxtcalls has since been posted by 10+ callers in the network.
+
+👁 View Call 📊 View Stats`;
+
+const ADDR = "0x435d3b5ae24181a5a0423c7c22ccdb0e66967777";
+const CALL_AT = Date.parse("2026-12-08T07:07:04Z") / 1000;
+const ACH_AT = Date.parse("2026-12-08T20:03:50Z") / 1000;
+
+function post(over: Partial<ChannelPost>): ChannelPost {
+  return { key: "x/1", channel: "x", number: 1, url: "https://t.me/x/1", text: "", mint: null, links: [], postedAt: null, ...over };
+}
+
+/** CoinGecko answers for one BSC token: price 1e-6 now, supply 1e12 (market cap $1M now). */
+function fakeFetch(candles: number[][]): typeof fetch {
+  return (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    let body: unknown;
+    if (url.includes("/search/pools")) {
+      body = {
+        data: [
+          { id: "bsc_0xsmall", attributes: { address: "0xsmall", name: "ALM / USDT", reserve_in_usd: "500" }, relationships: { base_token: { data: { id: `bsc_${ADDR}` } } } },
+          { id: "bsc_0xdeep", attributes: { address: "0xdeep", name: "ALM / WBNB", reserve_in_usd: "100000" }, relationships: { base_token: { data: { id: `bsc_${ADDR}` } } } },
+          { id: "eth_0xother", attributes: { address: "0xother", name: "OTHER / WETH", reserve_in_usd: "9e9" }, relationships: { base_token: { data: { id: "eth_0xother" } } } },
+        ],
+      };
+    } else if (url.includes("/ohlcv/")) {
+      body = { data: { attributes: { ohlcv_list: candles } } };
+    } else if (url.includes(`/tokens/${ADDR}`)) {
+      body = { data: { attributes: { symbol: "ALM", name: "Asian Lives Matter", price_usd: "0.000001", fdv_usd: "1000000", market_cap_usd: "1000000" } } };
+    } else {
+      return new Response("not found", { status: 404 });
+    }
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+}
+
+/** 5-minute candles in price units (x 1e12 supply = market cap). */
+function candlesAround(entryLowUsd: number, entryHighUsd: number, peakUsd: number): number[][] {
+  const s = 1e12;
+  const callCandle = Math.floor(CALL_AT / 300) * 300;
+  return [
+    [callCandle - 300, 0.6e6 / s, 0.65e6 / s, 0.55e6 / s, 0.6e6 / s, 1],
+    [callCandle, entryLowUsd / s, entryHighUsd / s, entryLowUsd / s, entryHighUsd / s, 1],
+    [callCandle + 3600, 2e6 / s, peakUsd / s, 1.9e6 / s, 2e6 / s, 1],
+    [callCandle + 7200, 1.5e6 / s, 1.6e6 / s, 1.2e6 / s, 1.3e6 / s, 1],
+  ];
+}
+
+const achievementPost = post({ channel: "SIGNALCALLS", number: 38471, url: "https://t.me/SIGNALCALLS/38471", text: ALM_TEXT, links: ALM_LINKS, postedAt: new Date(ACH_AT * 1000).toISOString() });
+const callPost = post({ channel: "SIGNALCALLS", number: 38455, url: "https://t.me/SIGNALCALLS/38455", text: `going viral\n\n${ADDR}`, postedAt: new Date(CALL_AT * 1000).toISOString() });
+
+describe("call achievements", () => {
+  it("reads the caller, the multiple, both market caps, the call link and the token", () => {
+    const a = parseAchievement(ALM_TEXT, ALM_LINKS, "https://t.me/SIGNALCALLS/38471");
+    expect(a).toEqual({
+      multiple: 4,
+      caller: "SIGNALCALLS",
+      tokenName: "Asian Lives Mat...",
+      entryUsd: 705_000,
+      peakUsd: 3_100_000,
+      callUrl: "https://t.me/SIGNALCALLS/38455",
+      address: ADDR,
+    });
+  });
+
+  it("skips achievements without numbers and plain posts", () => {
+    expect(parseAchievement(ALPHA_TEXT)).toBeNull();
+    expect(parseAchievement("btc close to reclaiming 50k")).toBeNull();
+  });
+
+  it("parses amounts and ignores the feed's own links", () => {
+    expect(parseUsdAmount("9.3", "K")).toBe(9300);
+    expect(parseUsdAmount("1,250", "")).toBe(1250);
+    expect(callUrlFromLinks(["https://t.me/spydefi/1678200", "https://t.me/mrboocalls/5090"], "https://t.me/spydefi/1678200")).toBe("https://t.me/mrboocalls/5090");
+    expect(addressFromLinks(["https://t.me/SpyDefi_bot?start=tgSIGNALCALLStelegram-1001712874965"])).toBeNull();
+  });
+
+  it("picks the deepest pool of the token itself", () => {
+    expect(pickPool({ data: [] }, ADDR)).toBeNull();
+  });
+});
+
+describe("call audit", () => {
+  it("holds up when the entry fits the call candle and the peak was reached, and reports holding to now", async () => {
+    const client = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch(candlesAround(705_900, 761_000, 3_230_000)), maxRetries: 0 });
+    const ach = parseAchievement(ALM_TEXT, ALM_LINKS, achievementPost.url)!;
+    const store = new MemoryBundleStore();
+    const r = await auditCall({ achievement: ach, achievementPost, call: callPost, client, nowMs: ACH_AT * 1000 + 86_400_000, makeId: () => "rcpt_t1", store });
+    if (typeof r === "string") throw new Error(r);
+    expect(r.network).toBe("bsc");
+    expect(r.verdicts.map((v) => v.verdict)).toEqual(["TRUE", "TRUE"]);
+    expect(r.verdicts[1].metrics?.holdMultiple).toBeCloseTo(1_000_000 / 705_900, 2);
+    expect(r.bundle.inputPost.startsWith("https://t.me/SIGNALCALLS/38455 ")).toBe(true);
+    expect(r.bundle.token.resolutionNote).toContain("0xdeep");
+    expect(r.bundle.bundleSha256).toBe(await computeBundleSha256(r.bundle));
+    expect(await store.get("rcpt_t1")).not.toBeNull();
+  });
+
+  it("is FALSE when the claimed entry is far below the call candle (the call came after the pump)", async () => {
+    const client = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch(candlesAround(2_000_000, 2_100_000, 3_230_000)), maxRetries: 0 });
+    const ach = parseAchievement(ALM_TEXT, ALM_LINKS, achievementPost.url)!;
+    const r = await auditCall({ achievement: ach, achievementPost, call: callPost, client, nowMs: ACH_AT * 1000, makeId: () => "rcpt_t2", store: new MemoryBundleStore() });
+    if (typeof r === "string") throw new Error(r);
+    expect(r.verdicts[0].verdict).toBe("FALSE");
+    expect(r.verdicts[0].reason).toContain("not $705.0K");
+  });
+
+  it("is FALSE when the peak never reached the claim", async () => {
+    const client = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch(candlesAround(705_900, 761_000, 2_000_000)), maxRetries: 0 });
+    const ach = parseAchievement(ALM_TEXT, ALM_LINKS, achievementPost.url)!;
+    const r = await auditCall({ achievement: ach, achievementPost, call: callPost, client, nowMs: ACH_AT * 1000, makeId: () => "rcpt_t3", store: new MemoryBundleStore() });
+    if (typeof r === "string") throw new Error(r);
+    expect(r.verdicts[1].verdict).toBe("FALSE");
+  });
+
+  it("marks the entry UNVERIFIABLE when no pool traded at the call, and still checks the peak", async () => {
+    const later = candlesAround(705_900, 761_000, 3_230_000).filter((c) => c[0] > CALL_AT + 300);
+    const client = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch(later), maxRetries: 0 });
+    const ach = parseAchievement(ALM_TEXT, ALM_LINKS, achievementPost.url)!;
+    const r = await auditCall({ achievement: ach, achievementPost, call: callPost, client, nowMs: ACH_AT * 1000, makeId: () => "rcpt_t4", store: new MemoryBundleStore() });
+    if (typeof r === "string") throw new Error(r);
+    expect(r.verdicts.map((v) => v.verdict)).toEqual(["UNVERIFIABLE", "TRUE"]);
+    expect(r.holdMultiple).toBeNull();
+  });
+
+  it("gives up without a token address", async () => {
+    const client = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch([]), maxRetries: 0 });
+    const ach = { ...parseAchievement(ALM_TEXT, ALM_LINKS, achievementPost.url)!, address: null };
+    const r = await auditCall({ achievement: ach, achievementPost, call: { ...callPost, text: "no address here" }, client, nowMs: 0, makeId: () => "x", store: new MemoryBundleStore() });
+    expect(r).toBe("no_address");
+  });
+});
+
+describe("call watch", () => {
+  it("formats a short caption", () => {
+    const c = formatCallCaption({ caller: "SIGNALCALLS", callUrl: "https://t.me/SIGNALCALLS/38455", symbol: "ALM", claimed: "x4", verdicts: [{ verdict: "TRUE", claimedDisplay: "$705.0K", observedDisplay: "$705.9K–$761.0K" }], shareUrl: "https://r/x" });
+    expect(c).toContain("✅ $705.0K → $705.9K–$761.0K");
+  });
+
+  it("audits the newest achievement once, then skips the same caller and token", async () => {
+    const page = `<div class="tgme_widget_message_wrap"><div data-post="spydefi/10"><div class="tgme_widget_message_text js-message_text">${ALM_TEXT.replace(/\n/g, "<br/>")} <a href="${ALM_LINKS[1]}">x</a> <a href="https://t.me/SIGNALCALLS/38455">View Call</a></div><time datetime="${new Date(ACH_AT * 1000).toISOString()}"></time></div></div>`;
+    const callPage = `<div class="tgme_widget_message_wrap"><div data-post="SIGNALCALLS/38455"><div class="tgme_widget_message_text js-message_text">going viral<br/>${ADDR}</div><time datetime="${new Date(CALL_AT * 1000).toISOString()}"></time></div></div>`;
+    const cg = fakeFetch(candlesAround(705_900, 761_000, 3_230_000));
+    const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith("https://t.me/s/spydefi")) return new Response(page);
+      if (url.startsWith("https://t.me/s/SIGNALCALLS")) return new Response(callPage);
+      return cg(input, init);
+    }) as typeof fetch;
+    const kvMap = new Map<string, string>();
+    const kv = { get: async (k: string) => kvMap.get(k) ?? null, put: async (k: string, v: string) => void kvMap.set(k, v) };
+    const posted: string[] = [];
+    const base = { feeds: ["spydefi"], kv, store: new MemoryBundleStore(), mode: "pro" as const, apiKey: "k", fetchFn, origin: "https://r", nowMs: ACH_AT * 1000 + 3_600_000, makeId: () => `rcpt_${kvMap.size}`, post: async (c: string) => (posted.push(c), true) };
+    const first = await runCallWatch(base);
+    expect(first[0].status).toBe("audited");
+    expect(posted[0]).toContain("Call audit: @SIGNALCALLS on ALM (x4)");
+    kvMap.delete("calls:last:spydefi");
+    const second = await runCallWatch(base);
+    expect(second[0].status).toBe("skipped");
+  });
+});

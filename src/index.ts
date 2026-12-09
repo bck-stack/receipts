@@ -1,4 +1,5 @@
-import { parseChannelList, runChannelWatch } from "./watch/channelWatch.js";
+import { parseChannelList, postVerdict, runChannelWatch } from "./watch/channelWatch.js";
+import { runCallWatch } from "./calls/watchCalls.js";
 import { buildScorecard, readWatchIndex, watchSourceOf, WATCH_INDEX_KEY, type Scorecard } from "./watch/scorecard.js";
 import * as Sentry from "@sentry/cloudflare";
 import { buildEvidenceBundle, computeBundleSha256, type EvidenceBundle } from "./bundle/canonical.js";
@@ -76,6 +77,9 @@ export interface Env {
   TELEGRAM_ADMIN_IDS?: string;
   /** Public Telegram channels the channel watch reads, comma-separated (e.g. "SolTrending,SIGNALCALLS"). */
   WATCH_CHANNELS?: string;
+  /** Call-tracker feeds whose "x17 call" achievements are audited (e.g. "spydefi"). */
+  CALL_FEEDS?: string;
+  CALL_AUDITS_PER_DAY?: string;
   /** Where the watch posts its verdicts (e.g. "@receipts_check"). */
   WATCH_CHAT_ID?: string;
   /** Bearer secret for POST /api/cron/watch (the 15-minute timer). */
@@ -699,7 +703,24 @@ export function createAppHandler(deps: AppDependencies = {}) {
         makeId: makeBundleId,
         sealFn: (bundle) => sealIfConfigured(bundle, env, deps, "index.ts:seal-watch"),
       });
-      return Response.json({ ok: true, outcomes });
+      const feeds = parseChannelList(env.CALL_FEEDS);
+      const callOutcomes = feeds.length
+        ? await runCallWatch({
+            feeds,
+            kv: env.RECEIPTS_KV,
+            store,
+            mode: resolveMode(env),
+            apiKey: env.COINGECKO_API_KEY,
+            origin: url.origin,
+            maxPerDay: Number(env.CALL_AUDITS_PER_DAY || 24) || 24,
+            fetchFn: deps.fetchFn,
+            makeId: makeBundleId,
+            sealFn: (bundle) => sealIfConfigured(bundle, env, deps, "index.ts:seal-calls"),
+            post: (caption, id) =>
+              postVerdict({ botToken: env.TELEGRAM_BOT_TOKEN, chatId: env.WATCH_CHAT_ID, fetchFn: deps.fetchFn }, caption, `${url.origin}/r/${id}/card.png`),
+          })
+        : [];
+      return Response.json({ ok: true, outcomes, callOutcomes });
     }
 
     if (request.method === "POST" && url.pathname === "/api/telegram/webhook") {

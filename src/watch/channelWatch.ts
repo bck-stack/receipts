@@ -93,7 +93,7 @@ export function checkTextFor(post: ChannelPost): string {
   return post.mint && !text.includes(post.mint) ? `${text}\nCA: ${post.mint}` : text;
 }
 
-async function postVerdict(opts: WatchOptions, caption: string, photoUrl: string): Promise<boolean> {
+export async function postVerdict(opts: Pick<WatchOptions, "botToken" | "chatId" | "fetchFn">, caption: string, photoUrl: string): Promise<boolean> {
   if (!opts.botToken || !opts.chatId) return false;
   const fetchFn = opts.fetchFn ?? fetch;
   const call = async (method: string, body: Record<string, unknown>) => {

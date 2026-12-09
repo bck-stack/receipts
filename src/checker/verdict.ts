@@ -15,6 +15,8 @@ export interface ClaimVerdict {
   fetchedAt: string;
   evidenceSha256: string;
   sentence?: string;
+  /** Extra measured numbers behind the verdict (call audits: entry, peak, now). */
+  metrics?: Record<string, number>;
 }
 
 function compareNumeric(
@@ -116,6 +118,19 @@ export function checkSingleClaim(
     fetchedAt: td.fetchedAt,
     evidenceSha256: td.sha256,
   };
+
+  if (claim.type === "call_entry_mcap" || claim.type === "call_peak_mcap") {
+    // Call audits build their own verdicts from price history (src/calls/audit.ts).
+    return {
+      claim,
+      verdict: "UNVERIFIABLE",
+      claimedDisplay: claim.rawText,
+      observedDisplay: "Needs the price history around the call",
+      observedValue: null,
+      reason: "A call claim is checked against price history, not a current snapshot.",
+      ...baseMeta,
+    };
+  }
 
   if (claim.type === "unverifiable") {
     return {

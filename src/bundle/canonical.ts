@@ -95,6 +95,45 @@ export function formatSealMemo(id: string, sha256: string): string {
   return `receipts:v1:${id}:${sha256}`;
 }
 
+/** A bundle from verdicts and the raw evidence behind them (used by call audits). */
+export async function buildSealedCore(params: {
+  id: string;
+  createdAt: string;
+  inputPost: string;
+  token: CoreEvidenceBundle["token"];
+  verdicts: ClaimVerdict[];
+  sources: Array<{ url: string; fetchedAt: string; sha256: string; mode: string; raw: string; paidUsd?: number; paymentTx?: string }>;
+}): Promise<EvidenceBundle> {
+  const paid = params.sources.reduce((s, ev) => s + (ev.paidUsd ?? 0), 0);
+  const core: CoreEvidenceBundle = {
+    version: "receipts:v1",
+    id: params.id,
+    createdAt: params.createdAt,
+    inputPost: params.inputPost,
+    token: params.token,
+    verdicts: params.verdicts,
+    sources: params.sources.map((ev) => ({
+      url: ev.url,
+      fetchedAt: ev.fetchedAt,
+      sha256: ev.sha256,
+      mode: ev.mode,
+      raw: ev.raw,
+      ...(ev.paidUsd !== undefined ? { paidUsd: ev.paidUsd } : {}),
+      ...(ev.paymentTx !== undefined ? { paymentTx: ev.paymentTx } : {}),
+    })),
+    costs: {
+      dataCostUsd: Number(paid.toFixed(6)),
+      paymentTxs: params.sources.flatMap((ev) => (ev.paymentTx ? [ev.paymentTx] : [])),
+    },
+  };
+  const bundleSha256 = await computeBundleSha256(core);
+  return {
+    ...core,
+    bundleSha256,
+    seal: { memo: formatSealMemo(core.id, bundleSha256), signature: null, network: "unsealed", explorerUrl: null },
+  };
+}
+
 export async function buildEvidenceBundle(params: {
   id: string;
   createdAt?: string;

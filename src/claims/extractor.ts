@@ -1,6 +1,6 @@
 import { parseHumanNumber, runRegexPrepass } from "./prepass.js";
 import {
-  CLAIM_TYPES,
+  EXTRACTABLE_CLAIM_TYPES,
   ExtractionResultSchema,
   type ExtractedClaim,
   type ExtractionResult,
@@ -46,7 +46,7 @@ const EXTRACTION_JSON_SCHEMA = {
           "unverifiableReason",
         ],
         properties: {
-          type: { type: "string", enum: [...CLAIM_TYPES] },
+          type: { type: "string", enum: [...EXTRACTABLE_CLAIM_TYPES] },
           rawText: { type: "string" },
           value: { type: ["number", "null"] },
           unit: {

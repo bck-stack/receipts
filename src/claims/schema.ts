@@ -18,7 +18,13 @@ export const CLAIM_TYPES = [
   "trending",
   "lp_locked_or_burned",
   "unverifiable",
+  // Call audits (src/calls): never produced by the post extractor.
+  "call_entry_mcap",
+  "call_peak_mcap",
 ] as const;
+
+/** Claim types the post extractor may produce. */
+export const EXTRACTABLE_CLAIM_TYPES = CLAIM_TYPES.filter((t) => !t.startsWith("call_"));
 
 export type ClaimType = (typeof CLAIM_TYPES)[number];
 
