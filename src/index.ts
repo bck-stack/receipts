@@ -1030,7 +1030,10 @@ async function loadScorecard(env: Env, store: BundleStore): Promise<Scorecard> {
   }
   // Call audits are read from their compact records; only channel checks, and any audit whose
   // record is missing, are read in full.
-  const callRefs = kv ? await readCallRefs(kv) : [];
+  const storedRefs = kv ? await readCallRefs(kv) : [];
+  // Records written before a field was added are rebuilt from their receipts, a batch per refresh.
+  const stale = new Set(storedRefs.filter((r) => r.bragAt === undefined).slice(0, 150).map((r) => r.id));
+  const callRefs = storedRefs.filter((r) => !stale.has(r.id));
   const haveRef = new Set(callRefs.map((r) => r.id));
   const bundles: EvidenceBundle[] = [];
   const withdrawn = new Set<string>();

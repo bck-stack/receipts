@@ -1423,15 +1423,19 @@ export function renderChannelsPage(card: {
       (c) => `<tr><td><a href="https://t.me/${escapeHtml(c.caller)}" target="_blank" rel="noreferrer"><strong>t.me/${escapeHtml(c.caller)}</strong></a></td><td>${c.audits}</td><td>${frac(c.entryHeld, c.entrySettled)}</td><td>${frac(c.peakHeld, c.peakSettled)}</td><td>${xs(c.medianClaimedMultiple)}</td><td><strong>${xs(c.medianHoldMultiple)}</strong></td><td>${c.holdersDown}</td></tr>`
     )
     .join("");
-  const callerLists = callers
+  // Lists for the callers with the most audits; every receipt is in /api/channels.
+  const listed = callers.filter((c) => c.audits >= 3).slice(0, 25);
+  const callerLists = listed
     .map((c) => {
       const items = c.receipts
+        .slice(0, 12)
         .map(
           (r) =>
             `<li><span class="token-pill">${escapeHtml(displaySymbol(r.symbol))}</span><a href="/r/${encodeURIComponent(r.id)}">claimed ${xs(r.claimedMultiple)} · entry ${mark(r.entry)} · peak ${mark(r.peak)} · holding now ${xs(r.holdMultiple)}</a><span class="when">${escapeHtml(formatUtcTime(r.createdAt))} · <a href="${escapeHtml(r.callUrl)}" target="_blank" rel="noreferrer">call</a></span></li>`
         )
         .join("");
-      return `<section class="card"><h2 class="section-h">t.me/${escapeHtml(c.caller)} · calls</h2><ul class="mini-list">${items}</ul></section>`;
+      const more = c.receipts.length > 12 ? `<p class="sub">${c.receipts.length - 12} older audits in <a href="/api/channels">the data</a>.</p>` : "";
+      return `<section class="card" id="caller-${escapeHtml(c.caller.toLowerCase())}"><h2 class="section-h">t.me/${escapeHtml(c.caller)} · calls</h2><ul class="mini-list">${items}</ul>${more}</section>`;
     })
     .join("");
   const cs = card.callSummary;
@@ -1442,7 +1446,7 @@ export function renderChannelsPage(card: {
     cs && cs.audits > 0
       ? `<section class="card hero-card" id="findings">
         <h1 class="hero-headline" style="margin-top:0;">What a brag is worth</h1>
-        <p class="sub"><strong>${cs.audits}</strong> "x17 call" brags by <strong>${cs.callers}</strong> callers, calls posted ${day(cs.firstCallAt)} to ${day(cs.lastCallAt)}, each checked against CoinGecko's price history and sealed on Solana.</p>
+        <p class="sub"><strong>${cs.audits}</strong> "x17 call" brags by <strong>${cs.callers}</strong> callers${cs.firstBragAt ? `, posted by the call tracker from ${day(cs.firstBragAt)} to ${day(cs.lastBragAt ?? null)}` : ""}, each checked against CoinGecko's price history and sealed on Solana. The calls behind them were posted from ${day(cs.firstCallAt)} to ${day(cs.lastCallAt)}; one receipt per caller and token.</p>
         <div class="stat-grid">
           <div class="stat"><div class="stat-n">${xm(cs.medianClaimedMultiple)}</div><div class="stat-l">median multiple the brags claim</div></div>
           <div class="stat"><div class="stat-n">${xm(cs.medianMeasuredPeakMultiple)}</div><div class="stat-l">median peak measured from the call</div></div>

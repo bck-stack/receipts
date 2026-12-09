@@ -72,6 +72,8 @@ export interface CallSummary {
   holdersDown: number;
   firstCallAt: string | null;
   lastCallAt: string | null;
+  firstBragAt?: string | null;
+  lastBragAt?: string | null;
 }
 
 /** Calls posted by different callers with the same text within two minutes of each other. */
@@ -139,6 +141,8 @@ export interface CallRef {
   peakMultiple: number | null;
   holdMultiple: number | null;
   callPostedAt: string | null;
+  /** When the call tracker posted the brag (epoch seconds). */
+  bragAt?: number | null;
   /** Normalized text of the caller's post, up to 300 characters, for spotting the same post. */
   callText: string;
 }
@@ -170,6 +174,7 @@ export function callRefOf(b: EvidenceBundle): CallRef | null {
     peakMultiple: num(m.peakMultiple),
     holdMultiple: num(m.holdMultiple),
     callPostedAt: call?.postedAt ?? null,
+    bragAt: num(m.achievedAt),
     callText: call ? normalizeCallText(call.text).slice(0, 300) : "",
   };
 }
@@ -225,6 +230,7 @@ export function buildCallSummary(refs: CallRef[], withdrawnIds: Set<string>): Ca
     audits: 0, callers: 0, entrySettled: 0, entryHeld: 0, entryClaimedTooLow: 0, entryUnverifiable: 0,
     peakSettled: 0, peakHeld: 0, medianClaimedMultiple: null, medianMeasuredPeakMultiple: null,
     medianHoldMultiple: null, holdKnown: 0, holdersDown: 0, firstCallAt: null, lastCallAt: null,
+    firstBragAt: null, lastBragAt: null,
   };
   const callers = new Set<string>();
   const claimed: number[] = [];
@@ -249,6 +255,11 @@ export function buildCallSummary(refs: CallRef[], withdrawnIds: Set<string>): Ca
       hold.push(r.holdMultiple);
       sum.holdKnown += 1;
       if (r.holdMultiple < 1) sum.holdersDown += 1;
+    }
+    if (typeof r.bragAt === "number") {
+      const iso = new Date(r.bragAt * 1000).toISOString();
+      if (!sum.firstBragAt || iso < sum.firstBragAt) sum.firstBragAt = iso;
+      if (!sum.lastBragAt || iso > sum.lastBragAt) sum.lastBragAt = iso;
     }
     if (r.callPostedAt) {
       if (!sum.firstCallAt || r.callPostedAt < sum.firstCallAt) sum.firstCallAt = r.callPostedAt;
@@ -422,11 +433,11 @@ export async function readCallRefs(kv: KvLike): Promise<CallRef[]> {
   }
 }
 
-/** Adds records, keeping one per receipt id; newest first. */
+/** Adds records, one per receipt id (a new record replaces an older one); newest first. */
 export async function appendCallRefs(kv: KvLike, refs: CallRef[]): Promise<void> {
   if (refs.length === 0) return;
   const current = await readCallRefs(kv);
-  const ids = new Set(current.map((r) => r.id));
-  const merged = [...refs.filter((r) => !ids.has(r.id)), ...current];
+  const ids = new Set(refs.map((r) => r.id));
+  const merged = [...refs, ...current.filter((r) => !ids.has(r.id))];
   await kv.put(CALL_REFS_KEY, JSON.stringify(merged));
 }
