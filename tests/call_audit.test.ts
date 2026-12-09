@@ -222,3 +222,53 @@ describe("receipt source line", () => {
     expect(line).toContain("t.me/SIGNALCALLS/38455");
   });
 });
+
+describe("call audit over a long span", () => {
+  // A call 5 days before the brag: history comes in hour candles, the edges in 5-minute candles.
+  const callAt = ACH_AT - 5 * 86400 + 1234;
+  const s = 1e12;
+  const hourOf = (t: number) => Math.floor(t / 3600) * 3600;
+  function longFetch(): typeof fetch {
+    const base = fakeFetch([]);
+    return (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/ohlcv/hour")) {
+        // The hour holding the call swings 0.3M-3M; the hour holding the brag spikes to 5M after it.
+        const list = [
+          [hourOf(callAt), 0.4e6 / s, 3e6 / s, 0.3e6 / s, 0.7e6 / s, 1],
+          [hourOf(callAt) + 7200, 1e6 / s, 1.2e6 / s, 0.9e6 / s, 1e6 / s, 1],
+          [hourOf(ACH_AT), 2e6 / s, 5e6 / s, 1.9e6 / s, 4e6 / s, 1],
+        ];
+        return new Response(JSON.stringify({ data: { attributes: { ohlcv_list: list } } }), { status: 200 });
+      }
+      if (url.includes("/ohlcv/minute")) {
+        const before = Number(new URL(url).searchParams.get("before_timestamp"));
+        const five = (t: number) => Math.floor(t / 300) * 300;
+        const list =
+          before <= callAt + 300
+            ? [[five(callAt), 0.69e6 / s, 0.72e6 / s, 0.68e6 / s, 0.7e6 / s, 1]]
+            : before <= hourOf(callAt) + 3600
+              ? [[five(callAt), 0.69e6 / s, 0.72e6 / s, 0.68e6 / s, 0.7e6 / s, 1]]
+              : [[hourOf(ACH_AT), 2e6 / s, 2.1e6 / s, 1.9e6 / s, 2e6 / s, 1]];
+        return new Response(JSON.stringify({ data: { attributes: { ohlcv_list: list } } }), { status: 200 });
+      }
+      return base(input);
+    }) as typeof fetch;
+  }
+
+  it("reads the entry from the 5-minute candle of the call and the peak only up to the brag", async () => {
+    const client = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: longFetch(), maxRetries: 0 });
+    const ach = parseAchievement(ALM_TEXT, ALM_LINKS, achievementPost.url)!;
+    const call = post({ ...callPost, postedAt: new Date(callAt * 1000).toISOString() });
+    const r = await auditCall({ achievement: ach, achievementPost, call, client, nowMs: ACH_AT * 1000, makeId: () => "rcpt_long", store: new MemoryBundleStore() });
+    if (typeof r === "string") throw new Error(r);
+    // The hour candle (0.3M-3M) would pass a 705K entry; the 5-minute candle (680K-720K) is the real test.
+    expect(r.verdicts[0].verdict).toBe("TRUE");
+    expect(r.verdicts[0].observedDisplay).toContain("$680.0K–$720.0K");
+    expect(r.verdicts[0].observedDisplay).toContain("5-minute candle of the call");
+    // The 3M high of the call's hour came before the call and the 5M spike after the brag: neither counts.
+    expect(r.verdicts[1].verdict).toBe("FALSE");
+    expect(r.peakUsd).toBe(2_100_000);
+    expect(r.bundle.sources.filter((x) => x.url.includes("/ohlcv/minute")).length).toBe(3);
+  });
+});
