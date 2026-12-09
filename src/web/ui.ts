@@ -911,6 +911,8 @@ const CLAIM_TYPE_NAMES: Record<string, string> = {
   trending: "Trending",
   lp_locked_or_burned: "LP locked or burned",
   unverifiable: "Can't check",
+  call_entry_mcap: "Call entry",
+  call_peak_mcap: "Call peak",
 };
 
 /** The card's bundled Inter subset has no ≥ or ≤ glyphs; spell them out so the PNG shows no empty box. */
