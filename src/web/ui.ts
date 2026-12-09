@@ -646,7 +646,20 @@ export function renderWatchSourceLine(bundle: EvidenceBundle): string {
   return `<p class="sub">Found and checked on its own by the channel watch · <a href="${escapeHtml(url)}" target="_blank" rel="noreferrer">t.me/${escapeHtml(m[1])}/${escapeHtml(m[2])}</a></p>`;
 }
 
-export function renderSharePage(bundle: EvidenceBundle, origin: string): string {
+/**
+ * A published correction for a receipt whose verdicts turned out wrong. It is shown on the page
+ * only: the sealed bundle, its hash and its Solana memo stay exactly as they were.
+ */
+export function renderCorrectionHtml(correction: string | null | undefined): string {
+  if (!correction) return "";
+  return `<section class="card" role="note" aria-label="Correction" style="border:2px solid #b45309;background:#fffbeb;">
+        <p style="margin:0 0 6px;font-weight:700;color:#92400e;">Correction</p>
+        <p style="margin:0;">${escapeHtml(correction)}</p>
+        <p class="sub" style="margin:8px 0 0;">The sealed receipt below is unchanged, so its fingerprint still matches the Solana memo.</p>
+      </section>`;
+}
+
+export function renderSharePage(bundle: EvidenceBundle, origin: string, correction: string | null = null): string {
   const { counts, mismatchCount, headline } = summarizeVerdictCounts(bundle);
   const heroClass = mismatchCount > 0 ? "has-false" : counts.TRUE > 0 ? "all-true" : "";
   const title = `$${displaySymbol(bundle.token.symbol)}: ${headline}`;
@@ -723,6 +736,7 @@ export function renderSharePage(bundle: EvidenceBundle, origin: string): string 
     ${topbar("")}
 
     <main>
+      ${renderCorrectionHtml(correction)}
       <section class="card hero-card ${heroClass}" aria-label="Verdict summary">
         <div class="token-row">
           ${renderTokenHeaderHtml(bundle.token.symbol, bundle.token.name)}

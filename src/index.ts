@@ -812,7 +812,13 @@ export function createAppHandler(deps: AppDependencies = {}) {
     if (htmlShareMatch) {
       const bundle = await store.get(htmlShareMatch[1]);
       if (!bundle) return notFound();
-      return new Response(renderSharePage(bundle, url.origin), {
+      let correction: string | null = null;
+      try {
+        correction = env.RECEIPTS_KV ? await env.RECEIPTS_KV.get(`correction:${bundle.id}`) : null;
+      } catch (caught) {
+        captureError(caught, "index.ts:correction", "warning");
+      }
+      return new Response(renderSharePage(bundle, url.origin, correction), {
         status: 200,
         headers: { "Content-Type": "text/html; charset=utf-8" },
       });

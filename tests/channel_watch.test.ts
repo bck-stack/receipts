@@ -138,3 +138,14 @@ describe("receipt page for a watched post", () => {
     expect(renderWatchSourceLine({ inputPost: "$JUP up 300%" } as never)).toBe("");
   });
 });
+
+describe("published correction on a receipt page", () => {
+  it("shows the correction above the receipt and leaves the page unchanged without one", async () => {
+    const { renderCorrectionHtml } = await import("../src/web/ui.js");
+    const html = renderCorrectionHtml("This check read a buy-alert line as the token's 24h change.");
+    expect(html).toContain("Correction");
+    expect(html).toContain("buy-alert line");
+    expect(html).toContain("still matches the Solana memo");
+    expect(renderCorrectionHtml(null)).toBe("");
+  });
+});
