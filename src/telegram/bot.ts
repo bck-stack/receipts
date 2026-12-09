@@ -251,7 +251,8 @@ export async function handleTelegramWebhook(params: {
   history.push(nowMs);
   params.state.replyTimestampsByChat.set(chatId, history);
 
-  const { bundle, snapshot, verdicts } = await runExtractedCheck({
+  // Without keepIf the check always returns a receipt.
+  const { bundle, snapshot, verdicts } = (await runExtractedCheck({
     extracted,
     inputPost,
     mode: params.mode,
@@ -261,7 +262,7 @@ export async function handleTelegramWebhook(params: {
     makeId: params.makeId ?? randomReceiptId,
     sealFn: params.sealFn,
     store: params.store,
-  });
+  }))!;
 
   const replyText = formatCompactTelegramReply({
     symbol: snapshot.symbol,

@@ -25,12 +25,15 @@ export async function runExtractedCheck(params: {
   makeId: () => string;
   sealFn?: (bundle: EvidenceBundle) => Promise<EvidenceBundle>;
   store: BundleStore;
+  /** Decides from the verdicts whether this check becomes a receipt; nothing is sealed or stored otherwise. */
+  keepIf?: (verdicts: ReturnType<typeof evaluateAllClaims>) => boolean;
 }) {
   const cgClient = new CoinGeckoClient({ mode: params.mode, apiKey: params.apiKey, fetchFn: params.fetchFn });
   const snapshot = await resolveTokenEvidence(cgClient, params.extracted.tokenQuery, {
     includeTrending: params.extracted.claims.some((c) => c.type === "trending"),
   });
   const verdicts = evaluateAllClaims(params.extracted.claims, snapshot, params.nowMs ?? Date.now());
+  if (params.keepIf && !params.keepIf(verdicts)) return null;
   const built = await buildEvidenceBundle({ id: params.makeId(), inputPost: params.inputPost, snapshot, verdicts });
   const bundle = params.sealFn ? await params.sealFn(built) : built;
   await params.store.put(bundle);

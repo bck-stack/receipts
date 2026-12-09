@@ -90,7 +90,6 @@ describe("channel watch", () => {
       origin: "https://receipts.example.com",
       fetchFn,
       makeId: () => `rcpt_w${++n}`,
-      nowMs: Date.parse("2026-12-09T01:00:00Z"),
     };
 
     const first = await runChannelWatch(base);
@@ -111,5 +110,13 @@ describe("channel watch", () => {
     kv.data.delete("watch:last:testcalls");
     const capped = await runChannelWatch({ ...base, maxPerDay: 1 });
     expect(capped[0].status).toBe("daily_cap");
+
+    // When CoinGecko cannot settle any claim (here: data older than the freshness limit for the
+    // run's clock) the check is neither stored nor sealed nor posted.
+    const freshStore = new MemoryBundleStore();
+    const skipped = await runChannelWatch({ ...base, kv: memoryKv(), store: freshStore, nowMs: Date.now() + 3_600_000 });
+    expect(skipped[0].status).toBe("unverifiable");
+    expect(telegram).toHaveLength(1);
+    expect(await freshStore.listRecent()).toEqual([]);
   });
 });

@@ -41,11 +41,14 @@ export interface WatchOptions {
 export interface WatchOutcome {
   channel: string;
   post?: string;
-  status: "checked" | "no_new_post" | "not_checkable" | "daily_cap" | "run_cap" | "error";
+  status: "checked" | "no_new_post" | "not_checkable" | "unverifiable" | "daily_cap" | "run_cap" | "error";
   receipt?: string;
   posted?: boolean;
   error?: string;
 }
+
+/** Checkable posts tried per channel per run before giving up until the next run. */
+const MAX_TRIES = 3;
 
 export function parseChannelList(raw: string | undefined): string[] {
   return (raw || "")
@@ -54,9 +57,31 @@ export function parseChannelList(raw: string | undefined): string[] {
     .filter((c) => /^[A-Za-z0-9_]{4,64}$/.test(c));
 }
 
-/** The text that is checked: the post, plus the token its links name when the text does not. */
+/** A bar of link labels such as "DexT | Screener | Buy | Trending": navigation, not a claim. */
+const LINK_BAR = /^[A-Za-z][A-Za-z .]{0,20}(\s*\|\s*[A-Za-z][A-Za-z .]{0,20})+$/;
+/**
+ * Buy-alert lines describe one buyer, not the token: "Position +14%" is that buyer's position,
+ * "Buyer / TX" and "New Holder" name the trade. Read as claims they would be judged as the
+ * token's 24h change and so on, which they are not.
+ */
+const BUY_ALERT_LINE = /^(position|buyer|new holder)\b/i;
+
+export function cleanPostText(text: string): string {
+  return text
+    .split("\n")
+    .filter((line) => {
+      const t = line.trim();
+      const words = t.replace(/^[^A-Za-z0-9$]+/u, "");
+      return !(LINK_BAR.test(t) || BUY_ALERT_LINE.test(words));
+    })
+    .join("\n")
+    .trim();
+}
+
+/** The text that is checked: the cleaned post, plus the token its links name when the text does not. */
 export function checkTextFor(post: ChannelPost): string {
-  return post.mint && !post.text.includes(post.mint) ? `${post.text}\nCA: ${post.mint}` : post.text;
+  const text = cleanPostText(post.text);
+  return post.mint && !text.includes(post.mint) ? `${text}\nCA: ${post.mint}` : text;
 }
 
 async function postVerdict(opts: WatchOptions, caption: string, photoUrl: string): Promise<boolean> {
@@ -107,25 +132,43 @@ export async function runChannelWatch(opts: WatchOptions): Promise<WatchOutcome[
         outcomes.push({ channel, status: "no_new_post" });
         continue;
       }
-      // Every post up to the newest is now seen; only the newest checkable one is checked.
+      // Every post up to the newest is now seen. The newest checkable posts are tried in turn
+      // (at most MAX_TRIES) and the first with a claim CoinGecko can settle becomes a receipt; a
+      // check where every claim is unverifiable is neither sealed nor posted.
       await opts.kv.put(lastKey, String(fresh[fresh.length - 1].number));
-      const candidate = [...fresh].reverse().find((p) => isCheckable(extractClaimsDeterministic(checkTextFor(p))));
-      if (!candidate) {
+      const candidates = [...fresh]
+        .reverse()
+        .filter((p) => isCheckable(extractClaimsDeterministic(checkTextFor(p))))
+        .slice(0, MAX_TRIES);
+      if (candidates.length === 0) {
         outcomes.push({ channel, post: fresh[fresh.length - 1].url, status: "not_checkable" });
         continue;
       }
-      const extracted = extractClaimsDeterministic(checkTextFor(candidate));
-      const { bundle, snapshot, verdicts } = await runExtractedCheck({
-        extracted,
-        inputPost: `${candidate.url}\n\n${candidate.text}`,
-        mode: opts.mode,
-        apiKey: opts.apiKey,
-        fetchFn: opts.fetchFn,
-        nowMs,
-        makeId: opts.makeId,
-        sealFn: opts.sealFn,
-        store: opts.store,
-      });
+      let checked: { candidate: ChannelPost; result: NonNullable<Awaited<ReturnType<typeof runExtractedCheck>>> } | null = null;
+      for (const candidate of candidates) {
+        const result = await runExtractedCheck({
+          extracted: extractClaimsDeterministic(checkTextFor(candidate)),
+          inputPost: `${candidate.url}\n\n${candidate.text}`,
+          mode: opts.mode,
+          apiKey: opts.apiKey,
+          fetchFn: opts.fetchFn,
+          nowMs,
+          makeId: opts.makeId,
+          sealFn: opts.sealFn,
+          store: opts.store,
+          keepIf: (verdicts) => verdicts.some((v) => v.verdict !== "UNVERIFIABLE"),
+        });
+        if (result) {
+          checked = { candidate, result };
+          break;
+        }
+      }
+      if (!checked) {
+        outcomes.push({ channel, post: candidates[0].url, status: "unverifiable" });
+        continue;
+      }
+      const { candidate } = checked;
+      const { bundle, snapshot, verdicts } = checked.result;
       today += 1;
       thisRun += 1;
       await opts.kv.put(dayKey, String(today), { expirationTtl: 3 * 86_400 });
