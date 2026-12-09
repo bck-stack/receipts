@@ -338,7 +338,9 @@ export function renderBragFindingHtml(cs: CallSummary | null | undefined): strin
   if (!cs || cs.audits < 50 || !cs.entrySettled || !cs.holdKnown || cs.medianHoldMultiple === null) return "";
   const heldPct = Math.round(((cs.entryHeld + cs.peakHeld) / (cs.entrySettled + cs.peakSettled)) * 100);
   const downPct = Math.round((cs.holdersDown / cs.holdKnown) * 100);
-  const span = cs.firstBragAt && cs.lastBragAt ? ` posted ${escapeHtml(cs.firstBragAt.slice(5, 10))} to ${escapeHtml(cs.lastBragAt.slice(5, 10))}` : "";
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const dm = (iso: string) => `${Number(iso.slice(8, 10))} ${MON[Number(iso.slice(5, 7)) - 1]}`;
+  const span = cs.firstBragAt && cs.lastBragAt ? ` posted ${escapeHtml(dm(cs.firstBragAt))} to ${escapeHtml(dm(cs.lastBragAt))}` : "";
   return `<section class="brag-finding" aria-label="What a brag is worth">
         <p class="brag-k">What a brag is worth</p>
         <p class="brag-t">Receipts audited <strong>${cs.audits}</strong> "x17 call" brags by ${cs.callers} callers${span}. The numbers in them held up <strong>${heldPct}%</strong> of the time, yet a follower who bought at the call and still holds is at <strong>x${cs.medianHoldMultiple}</strong> (median), and <strong>${downPct}%</strong> are below their entry.</p>
