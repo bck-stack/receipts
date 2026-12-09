@@ -1419,7 +1419,7 @@ export function renderChannelsPage(card: {
       <section class="card hero-card">
         <h1 class="hero-headline" style="margin-top:0;">Channel report card</h1>
         <p class="sub">Receipts reads public Telegram call channels on its own and checks the claims in their posts against CoinGecko. This page adds up every one of those checks, per channel. A claim "held up" when CoinGecko's number matched it within the fixed tolerances; claims CoinGecko cannot settle are counted apart and never against the channel.</p>
-        <p class="sub"><strong>${card.totalChecks}</strong> posts checked on their own since ${sinceText} UTC · every row links to its sealed receipt.</p>
+        <p class="sub"><strong>${card.totalChecks}</strong> posts checked on their own since ${sinceText} · every row links to its sealed receipt.</p>
         <div class="tbl-wrap"><table>
           <tr><th>Channel</th><th>Posts checked</th><th>Checkable claims</th><th>Held up</th><th>Misleading</th><th>False</th><th>Held up %</th><th>Can't check</th></tr>
           ${rows || `<tr><td colspan="8">No checks yet.</td></tr>`}
