@@ -31,6 +31,15 @@ export async function fetchChannelPost(channel: string, number: number, fetchFn:
   return parseChannelPage(await res.text()).find((p) => p.number === number) ?? null;
 }
 
+/** The page of posts just before `before` (about 20), oldest first; used to walk a channel's history. */
+export async function fetchChannelPageBefore(channel: string, before: number, fetchFn: typeof fetch = fetch): Promise<ChannelPost[]> {
+  const res = await fetchFn(`https://t.me/s/${encodeURIComponent(channel)}?before=${before}`, {
+    headers: { "user-agent": "Mozilla/5.0 (compatible; ReceiptsBot/1.0; +https://receipts-check.vercel.app)" },
+  });
+  if (!res.ok) throw new Error(`t.me/s/${channel} answered HTTP ${res.status}`);
+  return parseChannelPage(await res.text()).filter((p) => p.number < before);
+}
+
 const MINT_LINK_PATTERNS = [
   /jup\.ag\/swap\/(?:SOL|USDC)-([1-9A-HJ-NP-Za-km-z]{32,44})/,
   /pump\.fun\/(?:coin\/)?([1-9A-HJ-NP-Za-km-z]{32,44})/,

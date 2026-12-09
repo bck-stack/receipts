@@ -284,3 +284,74 @@ describe("share card lines", () => {
     expect(fitCardLine("x".repeat(200), 880, 19).endsWith("…")).toBe(true);
   });
 });
+
+describe("what a brag is worth", () => {
+  it("adds up every audit, counts entries claimed below the call candle, and shows the findings", async () => {
+    const { buildScorecard } = await import("../src/watch/scorecard.js");
+    const ach = parseAchievement(ALM_TEXT, ALM_LINKS, achievementPost.url)!;
+    const good = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch(candlesAround(705_900, 761_000, 3_230_000)), maxRetries: 0 });
+    const late = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch(candlesAround(2_000_000, 2_100_000, 3_230_000)), maxRetries: 0 });
+    const store = new MemoryBundleStore();
+    const a = await auditCall({ achievement: ach, achievementPost, call: callPost, client: good, nowMs: ACH_AT * 1000, makeId: () => "rcpt_a", store });
+    const b = await auditCall({ achievement: ach, achievementPost, call: callPost, client: late, nowMs: ACH_AT * 1000, makeId: () => "rcpt_b", store });
+    if (typeof a === "string" || typeof b === "string") throw new Error("audit failed");
+    const card = buildScorecard([a.bundle, b.bundle], new Set());
+    expect(card.callSummary).toMatchObject({ audits: 2, callers: 1, entrySettled: 2, entryHeld: 1, entryClaimedTooLow: 1, peakHeld: 2, medianClaimedMultiple: 4, holdKnown: 2, holdersDown: 1 });
+    expect(card.callSummary?.firstCallAt).toBe(new Date(CALL_AT * 1000).toISOString());
+    const page = renderChannelsPage(card);
+    expect(page).toContain("What a brag is worth");
+    expect(page).toContain("1 of 2");
+  });
+
+  it("groups the same call text posted by different callers within two minutes", async () => {
+    const { findCopyGroups } = await import("../src/watch/scorecard.js");
+    const client = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch(candlesAround(705_900, 761_000, 3_230_000)), maxRetries: 0 });
+    const store = new MemoryBundleStore();
+    const mk = async (caller: string, n: number, offsetSec: number, text: string, id: string) => {
+      const ach = { ...parseAchievement(ALM_TEXT, ALM_LINKS, achievementPost.url)!, caller, callUrl: `https://t.me/${caller}/${n}` };
+      const call = post({ channel: caller, number: n, url: `https://t.me/${caller}/${n}`, text, postedAt: new Date((CALL_AT + offsetSec) * 1000).toISOString() });
+      const r = await auditCall({ achievement: ach, achievementPost, call, client, nowMs: ACH_AT * 1000, makeId: () => id, store });
+      if (typeof r === "string") throw new Error(r);
+      return r.bundle;
+    };
+    const same = `Aped $ALM as gamble hearing things\n${ADDR}`;
+    const bundles = [
+      await mk("DoxxedGamble", 6033, 0, same, "rcpt_1"),
+      await mk("CryptoAngelasCall", 4484, 0, same, "rcpt_2"),
+      await mk("OtherCaller", 77, 3600, same, "rcpt_3"),
+      await mk("Solo", 5, 0, `going viral\n${ADDR}`, "rcpt_4"),
+    ];
+    const groups = findCopyGroups(bundles, new Set());
+    expect(groups).toHaveLength(1);
+    expect(groups[0].callers.sort()).toEqual(["CryptoAngelasCall", "DoxxedGamble"]);
+    expect(renderChannelsPage({ generatedAt: "", since: null, totalChecks: 0, channels: [], withdrawn: [], copyGroups: groups })).toContain("Same post, different callers");
+  });
+
+  it("walks the feed back once per caller and token, without posting", async () => {
+    const { runCallBackfill } = await import("../src/calls/watchCalls.js");
+    const brag = (n: number) =>
+      `<div class="tgme_widget_message_wrap"><div data-post="spydefi/${n}"><div class="tgme_widget_message_text js-message_text">${ALM_TEXT.replace(/\n/g, "<br/>")} <a href="${ALM_LINKS[1]}">x</a> <a href="https://t.me/SIGNALCALLS/38455">View Call</a></div><time datetime="${new Date(ACH_AT * 1000).toISOString()}"></time></div></div>`;
+    const callPage = `<div class="tgme_widget_message_wrap"><div data-post="SIGNALCALLS/38455"><div class="tgme_widget_message_text js-message_text">going viral<br/>${ADDR}</div><time datetime="${new Date(CALL_AT * 1000).toISOString()}"></time></div></div>`;
+    const cg = fakeFetch(candlesAround(705_900, 761_000, 3_230_000));
+    const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith("https://t.me/s/spydefi")) {
+        const before = Number(new URL(url).searchParams.get("before"));
+        return new Response(before > 20 ? brag(11) + brag(12) : "");
+      }
+      if (url.startsWith("https://t.me/s/SIGNALCALLS")) return new Response(callPage);
+      return cg(input, init);
+    }) as typeof fetch;
+    const kvMap = new Map<string, string>();
+    const kv = { get: async (k: string) => kvMap.get(k) ?? null, put: async (k: string, v: string) => void kvMap.set(k, v) };
+    const store = new MemoryBundleStore();
+    let n = 0;
+    const r = await runCallBackfill({ feed: "spydefi", before: 30, kv, store, mode: "pro", apiKey: "k", fetchFn, makeId: () => `rcpt_bf${n++}`, deadlineMs: Date.now() + 20_000, nowMs: ACH_AT * 1000 });
+    expect(r.outcomes.filter((o) => o.status === "audited")).toHaveLength(1);
+    expect(kvMap.get("calls:bf:spydefi:11")).toBe("pair_done");
+    // It keeps walking to older pages within one request; the feed has none, so the walk is done.
+    expect(r.nextBefore).toBeNull();
+    const again = await runCallBackfill({ feed: "spydefi", before: 30, kv, store, mode: "pro", apiKey: "k", fetchFn, makeId: () => "x", deadlineMs: Date.now() + 20_000 });
+    expect(again.outcomes).toEqual([]);
+  });
+});

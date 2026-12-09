@@ -9,7 +9,7 @@ import type { BundleStore } from "../bundle/store.js";
 import { CoinGeckoClient } from "../coingecko/client.js";
 import type { CoinGeckoMode } from "../coingecko/types.js";
 import { captureError } from "../observability.js";
-import { fetchChannelPost, fetchChannelPosts } from "../watch/channelPage.js";
+import { fetchChannelPageBefore, fetchChannelPost, fetchChannelPosts } from "../watch/channelPage.js";
 import type { WatchKv } from "../watch/channelWatch.js";
 import { appendWatchIndex } from "../watch/scorecard.js";
 import { parseAchievement } from "./achievement.js";
@@ -44,6 +44,11 @@ export interface CallWatchOutcome {
 const REPEAT_SECONDS = 3 * 86_400;
 /** Achievements tried per feed per run (some have no checkable call behind them). */
 const MAX_TRIES = 4;
+
+/** Set once a caller's call on a token has a receipt; the history walk and the live watch both skip it. */
+export function pairKey(caller: string, token: string): string {
+  return `calls:pair:${caller.toLowerCase()}:${token.toLowerCase()}`;
+}
 
 export function formatCallCaption(params: {
   caller: string;
@@ -109,6 +114,7 @@ export async function runCallWatch(opts: CallWatchOptions): Promise<CallWatchOut
         if (!ach || !ach.callUrl) continue;
         const seenKey = `calls:seen:${ach.caller.toLowerCase()}:${(ach.address || ach.tokenName).toLowerCase()}`;
         if (await opts.kv.get(seenKey)) continue;
+        if (await opts.kv.get(pairKey(ach.caller, ach.address || ach.tokenName))) continue;
         tries += 1;
         const m = ach.callUrl.match(/t\.me\/([A-Za-z0-9_]+)\/(\d+)/);
         const call = m ? await fetchChannelPost(m[1], Number(m[2]), opts.fetchFn) : null;
@@ -123,6 +129,7 @@ export async function runCallWatch(opts: CallWatchOptions): Promise<CallWatchOut
           continue;
         }
         await opts.kv.put(seenKey, result.bundle.id, { expirationTtl: REPEAT_SECONDS });
+        await opts.kv.put(pairKey(ach.caller, ach.address || ach.tokenName), result.bundle.id);
         await appendWatchIndex(opts.kv, result.bundle.id);
         today += 1;
         thisRun += 1;
@@ -146,4 +153,98 @@ export async function runCallWatch(opts: CallWatchOptions): Promise<CallWatchOut
     }
   }
   return outcomes;
+}
+
+export interface CallBackfillOptions {
+  feed: string;
+  /** Walk posts older than this post number. */
+  before: number;
+  kv: WatchKv;
+  store: BundleStore;
+  mode: CoinGeckoMode;
+  apiKey?: string;
+  fetchFn?: typeof fetch;
+  makeId: () => string;
+  sealFn?: (bundle: EvidenceBundle) => Promise<EvidenceBundle>;
+  nowMs?: number;
+  /** Stop starting new audits after this moment (epoch ms), so one request ends inside its time limit. */
+  deadlineMs: number;
+  maxAudits?: number;
+}
+
+export interface CallBackfillResult {
+  /** Pass as `before` to continue; null when the channel has no older posts. */
+  nextBefore: number | null;
+  oldestPostAt: string | null;
+  outcomes: CallWatchOutcome[];
+}
+
+/**
+ * Walks a call-tracker feed back in time and audits every brag in it, newest first, once per
+ * caller and token (the newest brag, with the highest multiple). Nothing is posted to the group:
+ * this builds the sample behind the caller report card, so it covers every brag of the period
+ * rather than the one per run the live watch picks.
+ */
+export async function runCallBackfill(opts: CallBackfillOptions): Promise<CallBackfillResult> {
+  const client = new CoinGeckoClient({ mode: opts.mode, apiKey: opts.apiKey, fetchFn: opts.fetchFn });
+  const nowMs = opts.nowMs ?? Date.now();
+  const maxAudits = opts.maxAudits ?? 8;
+  const outcomes: CallWatchOutcome[] = [];
+  let before = opts.before;
+  let oldestPostAt: string | null = null;
+  let audits = 0;
+  while (Date.now() < opts.deadlineMs && audits < maxAudits) {
+    const page = await fetchChannelPageBefore(opts.feed, before, opts.fetchFn);
+    if (page.length === 0) return { nextBefore: null, oldestPostAt, outcomes };
+    let stoppedAt: number | null = null;
+    for (const p of [...page].reverse()) {
+      if (Date.now() >= opts.deadlineMs || audits >= maxAudits) {
+        stoppedAt = p.number + 1;
+        break;
+      }
+      oldestPostAt = p.postedAt ?? oldestPostAt;
+      const doneKey = `calls:bf:${opts.feed.toLowerCase()}:${p.number}`;
+      if (await opts.kv.get(doneKey)) continue;
+      const ach = parseAchievement(p.text, p.links, p.url);
+      if (!ach || !ach.callUrl) {
+        await opts.kv.put(doneKey, "not_an_achievement");
+        continue;
+      }
+      const pk = pairKey(ach.caller, ach.address || ach.tokenName);
+      const seenKey = `calls:seen:${ach.caller.toLowerCase()}:${(ach.address || ach.tokenName).toLowerCase()}`;
+      if ((await opts.kv.get(pk)) || (await opts.kv.get(seenKey))) {
+        await opts.kv.put(doneKey, "pair_done");
+        continue;
+      }
+      try {
+        const m = ach.callUrl.match(/t\.me\/([A-Za-z0-9_]+)\/(\d+)/);
+        const call = m ? await fetchChannelPost(m[1], Number(m[2]), opts.fetchFn) : null;
+        if (!call) {
+          await opts.kv.put(doneKey, "call_unreadable");
+          outcomes.push({ feed: opts.feed, post: p.url, status: "skipped", detail: "call post not readable" });
+          continue;
+        }
+        const result = await auditCall({ achievement: ach, achievementPost: p, call, client, nowMs, makeId: opts.makeId, sealFn: opts.sealFn, store: opts.store });
+        if (typeof result === "string") {
+          await opts.kv.put(doneKey, result);
+          outcomes.push({ feed: opts.feed, post: p.url, status: "skipped", detail: result });
+          continue;
+        }
+        await opts.kv.put(pk, result.bundle.id);
+        await opts.kv.put(doneKey, result.bundle.id);
+        await appendWatchIndex(opts.kv, result.bundle.id);
+        audits += 1;
+        outcomes.push({ feed: opts.feed, post: p.url, status: "audited", receipt: result.bundle.id });
+      } catch (caught) {
+        captureError(caught, "calls/watchCalls.ts:backfill", "warning");
+        const detail = caught instanceof Error ? caught.message : String(caught);
+        // Marked so one broken post cannot stall the walk; the outcome list keeps it visible.
+        await opts.kv.put(doneKey, `error: ${detail.slice(0, 120)}`);
+        outcomes.push({ feed: opts.feed, post: p.url, status: "error", detail });
+      }
+    }
+    before = stoppedAt ?? page[0].number;
+    if (stoppedAt !== null) break;
+  }
+  return { nextBefore: before, oldestPostAt, outcomes };
 }

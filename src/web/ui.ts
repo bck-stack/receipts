@@ -1,4 +1,5 @@
 import type { EvidenceBundle } from "../bundle/canonical.js";
+import type { CallSummary, CopyGroup } from "../watch/scorecard.js";
 import { buildWeeklyReport } from "../bundle/report.js";
 
 function escapeHtml(raw: string): string {
@@ -1410,6 +1411,8 @@ export function renderChannelsPage(card: {
     receipts: Array<{ id: string; createdAt: string; symbol: string; callUrl: string; claimedMultiple: number | null; entry: string; peak: string; holdMultiple: number | null }>;
   }>;
   totalAudits?: number;
+  callSummary?: CallSummary;
+  copyGroups?: CopyGroup[];
 }): string {
   const callers = card.callers ?? [];
   const xs = (n: number | null) => (n === null ? "–" : `x${n >= 10 ? n.toFixed(0) : n.toFixed(2)}`);
@@ -1431,6 +1434,40 @@ export function renderChannelsPage(card: {
       return `<section class="card"><h2 class="section-h">t.me/${escapeHtml(c.caller)} · calls</h2><ul class="mini-list">${items}</ul></section>`;
     })
     .join("");
+  const cs = card.callSummary;
+  const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "–");
+  const xm = (v: number | null | undefined) => (v === null || v === undefined ? "–" : `x${v}`);
+  const day = (iso: string | null) => (iso ? escapeHtml(iso.slice(0, 10)) : "–");
+  const findings =
+    cs && cs.audits > 0
+      ? `<section class="card hero-card" id="findings">
+        <h1 class="hero-headline" style="margin-top:0;">What a brag is worth</h1>
+        <p class="sub"><strong>${cs.audits}</strong> "x17 call" brags by <strong>${cs.callers}</strong> callers, calls posted ${day(cs.firstCallAt)} to ${day(cs.lastCallAt)}, each checked against CoinGecko's price history and sealed on Solana.</p>
+        <div class="stat-grid">
+          <div class="stat"><div class="stat-n">${xm(cs.medianClaimedMultiple)}</div><div class="stat-l">median multiple the brags claim</div></div>
+          <div class="stat"><div class="stat-n">${xm(cs.medianMeasuredPeakMultiple)}</div><div class="stat-l">median peak measured from the call</div></div>
+          <div class="stat"><div class="stat-n">${xm(cs.medianHoldMultiple)}</div><div class="stat-l">median for a follower still holding at the audit</div></div>
+          <div class="stat"><div class="stat-n">${pct(cs.holdersDown, cs.holdKnown)}</div><div class="stat-l">of followers holding are below their entry (${cs.holdersDown} of ${cs.holdKnown})</div></div>
+        </div>
+        <ul class="findings">
+          <li>The peak in the brag held up in <strong>${cs.peakHeld} of ${cs.peakSettled}</strong> (${pct(cs.peakHeld, cs.peakSettled)}): the token really got there.</li>
+          <li>The entry held up in <strong>${cs.entryHeld} of ${cs.entrySettled}</strong> (${pct(cs.entryHeld, cs.entrySettled)}). In <strong>${cs.entryClaimedTooLow}</strong> the token already traded higher than the brag says when the call went out, so the multiple was inflated.</li>
+          <li><strong>${cs.entryUnverifiable}</strong> calls came before any pool CoinGecko tracks had traded; their entry cannot be checked and never counts against the caller.</li>
+        </ul>
+        <p class="sub">The brags come from a call-tracker channel that only posts winners, so this is a sample of the calls that are advertised, not of every call. "Holding" uses the market cap at the moment of each audit.</p>
+      </section>`
+      : "";
+  const copies = card.copyGroups ?? [];
+  const copySection = copies.length
+    ? `<section class="card" id="same-post"><h2 class="section-h">Same post, different callers</h2><p class="sub">Calls whose text matches word for word, posted by different callers within two minutes. A copy is not proof of one owner; the posts are linked so you can compare them.</p><ul class="mini-list">${copies
+        .map(
+          (g) =>
+            `<li><span class="when">${escapeHtml(formatUtcTime(g.postedAt))}</span> ${g.receipts
+              .map((r) => `<a href="${escapeHtml(r.callUrl)}" target="_blank" rel="noreferrer">t.me/${escapeHtml(r.caller)}</a> (<a href="/r/${encodeURIComponent(r.id)}">receipt</a>)`)
+              .join(" · ")}<div class="sub" style="margin:4px 0 0;">"${escapeHtml(g.snippet)}"</div></li>`
+        )
+        .join("")}</ul></section>`
+    : "";
   const callerCard = `<section class="card hero-card">
         <h1 class="hero-headline" style="margin-top:0;">Caller report card</h1>
         <p class="sub">Call trackers post brags such as "x17 call: $9.3K ➡️ $160K". Receipts opens the caller's original post and checks both numbers against CoinGecko's price history: was the token really at the claimed market cap when the call went out, and did it really reach the claimed peak? Then it shows what holding from the call gives today, because a peak is not what a follower takes home.</p>
@@ -1482,13 +1519,21 @@ export function renderChannelsPage(card: {
     th, td { text-align: left; padding: 8px 8px; border-bottom: 1px solid var(--border); font-size: 0.92rem; }
     td { white-space: nowrap; }
     th { font-size: 0.74rem; text-transform: uppercase; color: var(--muted); vertical-align: bottom; }
+    .stat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
+    .stat { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; background: #fff; }
+    .stat-n { font-size: 1.7rem; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+    .stat-l { font-size: 0.84rem; color: var(--muted); margin-top: 2px; }
+    .findings { margin: 6px 0 8px; padding-left: 1.2rem; line-height: 1.6; }
+    @media (max-width: 720px) { .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   </style>
 </head>
 <body>
   <div class="wrap">
     ${topbar("/channels")}
     <main>
+      ${findings}
       ${callerCard}
+      ${copySection}
       <section class="card hero-card">
         <h1 class="hero-headline" style="margin-top:0;">Channel report card</h1>
         <p class="sub">Receipts reads public Telegram call channels on its own and checks the claims in their posts against CoinGecko. This page adds up every one of those checks, per channel. A claim "held up" when CoinGecko's number matched it within the fixed tolerances; claims CoinGecko cannot settle are counted apart and never against the channel.</p>

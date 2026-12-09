@@ -1,5 +1,5 @@
 import { parseChannelList, postVerdict, runChannelWatch } from "./watch/channelWatch.js";
-import { runCallWatch } from "./calls/watchCalls.js";
+import { runCallWatch, runCallBackfill } from "./calls/watchCalls.js";
 import { buildScorecard, readWatchIndex, watchSourceOf, WATCH_INDEX_KEY, type Scorecard } from "./watch/scorecard.js";
 import * as Sentry from "@sentry/cloudflare";
 import { buildEvidenceBundle, computeBundleSha256, type EvidenceBundle } from "./bundle/canonical.js";
@@ -178,6 +178,21 @@ async function sealIfConfigured(
   } catch (sealErr) {
     captureError(sealErr, where, "warning");
     console.warn("Solana seal failed:", sealErr instanceof Error ? sealErr.message : String(sealErr));
+    return bundle;
+  }
+}
+
+const DEVNET_RPC = "https://api.devnet.solana.com";
+
+/** History-walk receipts are sealed on devnet: the same proof of time and content, at no cost. */
+async function sealOnDevnet(bundle: EvidenceBundle, env: Env, deps: AppDependencies, where: string): Promise<EvidenceBundle> {
+  if (deps.sealBundleFn) return deps.sealBundleFn(bundle, env);
+  const keypair = loadSolanaKeypair(env.SOLANA_WALLET_SECRET);
+  if (!keypair) return bundle;
+  try {
+    return await sealEvidenceBundleOnSolana({ bundle, payer: keypair, rpcUrl: DEVNET_RPC });
+  } catch (sealErr) {
+    captureError(sealErr, where, "warning");
     return bundle;
   }
 }
@@ -723,6 +738,36 @@ export function createAppHandler(deps: AppDependencies = {}) {
       return Response.json({ ok: true, outcomes, callOutcomes });
     }
 
+    if (request.method === "POST" && (url.pathname === "/api/cron/calls-backfill" || url.pathname === "/api/cron/scorecard")) {
+      const secret = (env.WATCH_CRON_SECRET || "").trim();
+      if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
+        return Response.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      if (!env.RECEIPTS_KV) return Response.json({ error: "watch not configured" }, { status: 503 });
+      if (url.pathname === "/api/cron/scorecard") {
+        const card = await refreshScorecardCache(env, store);
+        return Response.json({ ok: true, generatedAt: card.generatedAt, totalAudits: card.totalAudits, totalChecks: card.totalChecks });
+      }
+      const body = (await request.json().catch(() => ({}))) as { feed?: string; before?: number; max?: number };
+      const feed = (body.feed || parseChannelList(env.CALL_FEEDS)[0] || "").trim();
+      const before = Number(body.before);
+      if (!feed || !(before > 0)) return Response.json({ error: "feed and before are required" }, { status: 400 });
+      const result = await runCallBackfill({
+        feed,
+        before,
+        kv: env.RECEIPTS_KV,
+        store,
+        mode: resolveMode(env),
+        apiKey: env.COINGECKO_API_KEY,
+        fetchFn: deps.fetchFn,
+        makeId: makeBundleId,
+        sealFn: (bundle) => sealOnDevnet(bundle, env, deps, "index.ts:seal-backfill"),
+        deadlineMs: Date.now() + 38_000,
+        maxAudits: Math.min(Math.max(Number(body.max) || 6, 1), 10),
+      });
+      return Response.json(result);
+    }
+
     if (request.method === "POST" && url.pathname === "/api/telegram/webhook") {
       if (env.TELEGRAM_WEBHOOK_SECRET) {
         const hdr = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
@@ -850,7 +895,7 @@ export function createAppHandler(deps: AppDependencies = {}) {
     }
 
     if (request.method === "GET" && (url.pathname === "/channels" || url.pathname === "/api/channels")) {
-      const card = await loadScorecard(env, store);
+      const card = await cachedScorecard(env, store);
       if (url.pathname === "/api/channels") return Response.json(card);
       return new Response(renderChannelsPage(card), {
         status: 200,
@@ -985,11 +1030,42 @@ async function loadScorecard(env: Env, store: BundleStore): Promise<Scorecard> {
   }
   const bundles: EvidenceBundle[] = [];
   const withdrawn = new Set<string>();
-  for (const id of ids) {
-    const b = await store.get(id);
-    if (!b) continue;
-    bundles.push(b);
-    if (kv && (await kv.get(`correction:${id}`))) withdrawn.add(id);
+  // Read in parallel batches: hundreds of receipts one by one outran the function's time limit.
+  for (let i = 0; i < ids.length; i += 16) {
+    const batch = await Promise.all(
+      ids.slice(i, i + 16).map(async (id) => {
+        const [b, corr] = await Promise.all([store.get(id), kv ? kv.get(`correction:${id}`) : Promise.resolve(null)]);
+        return { id, b, corr };
+      }),
+    );
+    for (const { id, b, corr } of batch) {
+      if (!b) continue;
+      bundles.push(b);
+      if (corr) withdrawn.add(id);
+    }
   }
   return buildScorecard(bundles, withdrawn);
+}
+
+const SCORECARD_CACHE_KEY = "scorecard:cache";
+
+/** Recomputed by the 15-minute timer (and on a cold cache), so the page never reads every receipt. */
+async function refreshScorecardCache(env: Env, store: BundleStore): Promise<Scorecard> {
+  const card = await loadScorecard(env, store);
+  if (env.RECEIPTS_KV) {
+    await env.RECEIPTS_KV.put(SCORECARD_CACHE_KEY, JSON.stringify(card)).catch((caught) => captureError(caught, "index.ts:scorecard-cache", "warning"));
+  }
+  return card;
+}
+
+async function cachedScorecard(env: Env, store: BundleStore): Promise<Scorecard> {
+  const raw = env.RECEIPTS_KV ? await env.RECEIPTS_KV.get(SCORECARD_CACHE_KEY).catch(() => null) : null;
+  if (raw) {
+    try {
+      return JSON.parse(raw) as Scorecard;
+    } catch {
+      /* rebuilt below */
+    }
+  }
+  return refreshScorecardCache(env, store);
 }

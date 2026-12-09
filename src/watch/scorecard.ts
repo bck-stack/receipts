@@ -53,6 +53,35 @@ export interface CallerCard {
   receipts: CallAuditRef[];
 }
 
+/** Every call audit added up: the numbers behind "what a brag is worth". */
+export interface CallSummary {
+  audits: number;
+  callers: number;
+  entrySettled: number;
+  entryHeld: number;
+  /** Entry claims below the low of the call's candle: the token was already higher when the call went out. */
+  entryClaimedTooLow: number;
+  entryUnverifiable: number;
+  peakSettled: number;
+  peakHeld: number;
+  medianClaimedMultiple: number | null;
+  /** Peak market cap after the call / market cap at the call, as measured. */
+  medianMeasuredPeakMultiple: number | null;
+  medianHoldMultiple: number | null;
+  holdKnown: number;
+  holdersDown: number;
+  firstCallAt: string | null;
+  lastCallAt: string | null;
+}
+
+/** Calls posted by different callers with the same text within two minutes of each other. */
+export interface CopyGroup {
+  postedAt: string;
+  callers: string[];
+  receipts: Array<{ id: string; caller: string; callUrl: string; postedAt: string }>;
+  snippet: string;
+}
+
 export interface Scorecard {
   generatedAt: string;
   since: string | null;
@@ -62,6 +91,8 @@ export interface Scorecard {
   /** Call audits (src/calls), per caller; kept apart from the channel checks above. */
   callers: CallerCard[];
   totalAudits: number;
+  callSummary?: CallSummary;
+  copyGroups?: CopyGroup[];
 }
 
 export function isCallAudit(b: Pick<EvidenceBundle, "verdicts">): boolean {
@@ -134,6 +165,116 @@ export function watchSourceOf(bundle: Pick<EvidenceBundle, "inputPost">): { chan
   return { channel: m[1], postUrl: `https://t.me/${m[1]}/${m[2]}` };
 }
 
+/** The caller's own post as the audit stored it: "Original call, <time>:" and its text, at the end of the input. */
+export function originalCallOf(b: Pick<EvidenceBundle, "inputPost">): { postedAt: string; text: string } | null {
+  const m = b.inputPost.match(/\nOriginal call, (\S+):\n([\s\S]*)$/);
+  return m ? { postedAt: m[1], text: m[2] } : null;
+}
+
+export function buildCallSummary(bundles: EvidenceBundle[], withdrawnIds: Set<string>): CallSummary {
+  const sum: CallSummary = {
+    audits: 0, callers: 0, entrySettled: 0, entryHeld: 0, entryClaimedTooLow: 0, entryUnverifiable: 0,
+    peakSettled: 0, peakHeld: 0, medianClaimedMultiple: null, medianMeasuredPeakMultiple: null,
+    medianHoldMultiple: null, holdKnown: 0, holdersDown: 0, firstCallAt: null, lastCallAt: null,
+  };
+  const callers = new Set<string>();
+  const claimed: number[] = [];
+  const measured: number[] = [];
+  const hold: number[] = [];
+  const seen = new Set<string>();
+  for (const b of bundles) {
+    if (seen.has(b.id) || withdrawnIds.has(b.id) || !isCallAudit(b)) continue;
+    seen.add(b.id);
+    const entry = b.verdicts.find((v) => v.claim?.type === "call_entry_mcap");
+    const peak = b.verdicts.find((v) => v.claim?.type === "call_peak_mcap");
+    const src = watchSourceOf(b);
+    if (!entry || !peak || !src) continue;
+    sum.audits += 1;
+    callers.add(src.channel.toLowerCase());
+    const m = entry.metrics ?? peak.metrics ?? {};
+    if (entry.verdict === "UNVERIFIABLE") sum.entryUnverifiable += 1;
+    else {
+      sum.entrySettled += 1;
+      if (entry.verdict === "TRUE") sum.entryHeld += 1;
+      if (typeof m.entryLowUsd === "number" && typeof entry.claim.value === "number" && entry.claim.value < m.entryLowUsd * 0.75) sum.entryClaimedTooLow += 1;
+    }
+    if (peak.verdict !== "UNVERIFIABLE") {
+      sum.peakSettled += 1;
+      if (peak.verdict === "TRUE") sum.peakHeld += 1;
+    }
+    if (typeof m.claimedMultiple === "number") claimed.push(m.claimedMultiple);
+    if (typeof m.peakMultiple === "number") measured.push(m.peakMultiple);
+    if (typeof m.holdMultiple === "number") {
+      hold.push(m.holdMultiple);
+      sum.holdKnown += 1;
+      if (m.holdMultiple < 1) sum.holdersDown += 1;
+    }
+    const call = originalCallOf(b);
+    if (call) {
+      if (!sum.firstCallAt || call.postedAt < sum.firstCallAt) sum.firstCallAt = call.postedAt;
+      if (!sum.lastCallAt || call.postedAt > sum.lastCallAt) sum.lastCallAt = call.postedAt;
+    }
+  }
+  sum.callers = callers.size;
+  sum.medianClaimedMultiple = median(claimed);
+  sum.medianMeasuredPeakMultiple = median(measured);
+  sum.medianHoldMultiple = median(hold);
+  return sum;
+}
+
+const COPY_WINDOW_MS = 120_000;
+
+function normalizeCallText(text: string): string {
+  return text.toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Different callers posting the same text within two minutes. A copy of a public post is not
+ * proof of one owner, so the page shows the posts side by side and lets the reader judge.
+ */
+export function findCopyGroups(bundles: EvidenceBundle[], withdrawnIds: Set<string>): CopyGroup[] {
+  const byText = new Map<string, Array<{ id: string; caller: string; callUrl: string; postedAt: string; ms: number; text: string }>>();
+  for (const b of bundles) {
+    if (withdrawnIds.has(b.id) || !isCallAudit(b)) continue;
+    const src = watchSourceOf(b);
+    const call = originalCallOf(b);
+    if (!src || !call) continue;
+    const norm = normalizeCallText(call.text);
+    if (norm.length < 12) continue;
+    const ms = Date.parse(call.postedAt);
+    if (!Number.isFinite(ms)) continue;
+    const list = byText.get(norm) ?? [];
+    if (!list.some((x) => x.id === b.id)) list.push({ id: b.id, caller: src.channel, callUrl: src.postUrl, postedAt: call.postedAt, ms, text: call.text });
+    byText.set(norm, list);
+  }
+  const groups: CopyGroup[] = [];
+  for (const list of byText.values()) {
+    list.sort((a, b) => a.ms - b.ms);
+    let cluster: typeof list = [];
+    const flush = () => {
+      const callers = [...new Set(cluster.map((x) => x.caller.toLowerCase()))];
+      if (callers.length >= 2) {
+        const snippet = cluster[0].text.replace(/\s+/g, " ").trim();
+        groups.push({
+          postedAt: cluster[0].postedAt,
+          callers: [...new Set(cluster.map((x) => x.caller))],
+          receipts: cluster.map(({ id, caller, callUrl, postedAt }) => ({ id, caller, callUrl, postedAt })),
+          snippet: snippet.length > 140 ? `${snippet.slice(0, 137)}...` : snippet,
+        });
+      }
+    };
+    for (const x of list) {
+      if (cluster.length && x.ms - cluster[cluster.length - 1].ms > COPY_WINDOW_MS) {
+        flush();
+        cluster = [];
+      }
+      cluster.push(x);
+    }
+    flush();
+  }
+  return groups.sort((a, b) => (a.postedAt < b.postedAt ? 1 : -1));
+}
+
 export function buildScorecard(bundles: EvidenceBundle[], withdrawnIds: Set<string>, nowMs = Date.now()): Scorecard {
   const byChannel = new Map<string, ChannelCard>();
   const withdrawn: WatchReceiptRef[] = [];
@@ -188,7 +329,17 @@ export function buildScorecard(bundles: EvidenceBundle[], withdrawnIds: Set<stri
   channels.sort((a, b) => b.checks - a.checks || a.channel.localeCompare(b.channel));
   const callers = buildCallerBoard(bundles, withdrawnIds);
   const totalAudits = callers.reduce((s, c) => s + c.audits, 0);
-  return { generatedAt: new Date(nowMs).toISOString(), since, totalChecks: total, channels, withdrawn, callers, totalAudits };
+  return {
+    generatedAt: new Date(nowMs).toISOString(),
+    since,
+    totalChecks: total,
+    channels,
+    withdrawn,
+    callers,
+    totalAudits,
+    callSummary: buildCallSummary(bundles, withdrawnIds),
+    copyGroups: findCopyGroups(bundles, withdrawnIds),
+  };
 }
 
 /** KV key holding the ids of every receipt the watch made (the recent list keeps only 50). */
