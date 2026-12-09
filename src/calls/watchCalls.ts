@@ -11,7 +11,7 @@ import type { CoinGeckoMode } from "../coingecko/types.js";
 import { captureError } from "../observability.js";
 import { fetchChannelPageBefore, fetchChannelPost, fetchChannelPosts } from "../watch/channelPage.js";
 import type { WatchKv } from "../watch/channelWatch.js";
-import { appendWatchIndex } from "../watch/scorecard.js";
+import { appendCallRefs, appendWatchIndex, callRefOf } from "../watch/scorecard.js";
 import { parseAchievement } from "./achievement.js";
 import { auditCall } from "./audit.js";
 
@@ -131,6 +131,8 @@ export async function runCallWatch(opts: CallWatchOptions): Promise<CallWatchOut
         await opts.kv.put(seenKey, result.bundle.id, { expirationTtl: REPEAT_SECONDS });
         await opts.kv.put(pairKey(ach.caller, ach.address || ach.tokenName), result.bundle.id);
         await appendWatchIndex(opts.kv, result.bundle.id);
+        const ref = callRefOf(result.bundle);
+        if (ref) await appendCallRefs(opts.kv, [ref]);
         today += 1;
         thisRun += 1;
         await opts.kv.put(dayKey, String(today), { expirationTtl: 3 * 86_400 });
@@ -233,6 +235,8 @@ export async function runCallBackfill(opts: CallBackfillOptions): Promise<CallBa
         await opts.kv.put(pk, result.bundle.id);
         await opts.kv.put(doneKey, result.bundle.id);
         await appendWatchIndex(opts.kv, result.bundle.id);
+        const ref = callRefOf(result.bundle);
+        if (ref) await appendCallRefs(opts.kv, [ref]);
         audits += 1;
         outcomes.push({ feed: opts.feed, post: p.url, status: "audited", receipt: result.bundle.id });
       } catch (caught) {

@@ -304,7 +304,7 @@ describe("what a brag is worth", () => {
   });
 
   it("groups the same call text posted by different callers within two minutes", async () => {
-    const { findCopyGroups } = await import("../src/watch/scorecard.js");
+    const { findCopyGroups, callRefOf } = await import("../src/watch/scorecard.js");
     const client = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch(candlesAround(705_900, 761_000, 3_230_000)), maxRetries: 0 });
     const store = new MemoryBundleStore();
     const mk = async (caller: string, n: number, offsetSec: number, text: string, id: string) => {
@@ -321,7 +321,7 @@ describe("what a brag is worth", () => {
       await mk("OtherCaller", 77, 3600, same, "rcpt_3"),
       await mk("Solo", 5, 0, `going viral\n${ADDR}`, "rcpt_4"),
     ];
-    const groups = findCopyGroups(bundles, new Set());
+    const groups = findCopyGroups(bundles.map((b) => callRefOf(b)!), new Set());
     expect(groups).toHaveLength(1);
     expect(groups[0].callers.sort()).toEqual(["CryptoAngelasCall", "DoxxedGamble"]);
     expect(renderChannelsPage({ generatedAt: "", since: null, totalChecks: 0, channels: [], withdrawn: [], copyGroups: groups })).toContain("Same post, different callers");

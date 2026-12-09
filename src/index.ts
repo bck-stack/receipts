@@ -1,6 +1,6 @@
 import { parseChannelList, postVerdict, runChannelWatch } from "./watch/channelWatch.js";
 import { runCallWatch, runCallBackfill } from "./calls/watchCalls.js";
-import { buildScorecard, readWatchIndex, watchSourceOf, WATCH_INDEX_KEY, type Scorecard } from "./watch/scorecard.js";
+import { appendCallRefs, buildScorecard, callRefOf, readCallRefs, readWatchIndex, watchSourceOf, WATCH_INDEX_KEY, type CallRef, type Scorecard } from "./watch/scorecard.js";
 import * as Sentry from "@sentry/cloudflare";
 import { buildEvidenceBundle, computeBundleSha256, type EvidenceBundle } from "./bundle/canonical.js";
 import { buildWeeklyReport } from "./bundle/report.js";
@@ -1028,23 +1028,40 @@ async function loadScorecard(env: Env, store: BundleStore): Promise<Scorecard> {
   if (kv && ids.length !== indexIds.length) {
     await kv.put(WATCH_INDEX_KEY, JSON.stringify(ids)).catch((caught) => captureError(caught, "index.ts:watch-index", "warning"));
   }
+  // Call audits are read from their compact records; only channel checks, and any audit whose
+  // record is missing, are read in full.
+  const callRefs = kv ? await readCallRefs(kv) : [];
+  const haveRef = new Set(callRefs.map((r) => r.id));
   const bundles: EvidenceBundle[] = [];
   const withdrawn = new Set<string>();
-  // Read in parallel batches: hundreds of receipts one by one outran the function's time limit.
-  for (let i = 0; i < ids.length; i += 16) {
-    const batch = await Promise.all(
-      ids.slice(i, i + 16).map(async (id) => {
-        const [b, corr] = await Promise.all([store.get(id), kv ? kv.get(`correction:${id}`) : Promise.resolve(null)]);
-        return { id, b, corr };
-      }),
-    );
-    for (const { id, b, corr } of batch) {
+  const missingRefs: CallRef[] = [];
+  const toLoad = ids.filter((id) => !haveRef.has(id));
+  for (let i = 0; i < toLoad.length; i += 16) {
+    const batch = await Promise.all(toLoad.slice(i, i + 16).map((id) => store.get(id)));
+    for (const b of batch) {
       if (!b) continue;
-      bundles.push(b);
-      if (corr) withdrawn.add(id);
+      const ref = callRefOf(b);
+      if (ref) missingRefs.push(ref);
+      else bundles.push(b);
     }
   }
-  return buildScorecard(bundles, withdrawn);
+  if (kv && missingRefs.length) {
+    await appendCallRefs(kv, missingRefs).catch((caught) => captureError(caught, "index.ts:call-refs", "warning"));
+  }
+  if (kv) {
+    for (let i = 0; i < ids.length; i += 32) {
+      const corr = await Promise.all(ids.slice(i, i + 32).map((id) => kv.get(`correction:${id}`)));
+      corr.forEach((c, j) => c && withdrawn.add(ids[i + j]));
+    }
+  }
+  // Withdrawn audits are listed with the withdrawn checks, so their bundles are read too.
+  for (const id of withdrawn) {
+    if (haveRef.has(id)) {
+      const b = await store.get(id);
+      if (b) bundles.push(b);
+    }
+  }
+  return buildScorecard(bundles, withdrawn, Date.now(), [...missingRefs, ...callRefs]);
 }
 
 const SCORECARD_CACHE_KEY = "scorecard:cache";
