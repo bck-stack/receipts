@@ -638,6 +638,14 @@ export function renderHomePage(opts: HomePageOptions = {}): string {
 </html>`;
 }
 
+/** Receipts the channel watch made start with the post's t.me link: show where the post came from. */
+export function renderWatchSourceLine(bundle: EvidenceBundle): string {
+  const m = bundle.inputPost.match(/^https:\/\/t\.me\/([A-Za-z0-9_]+)\/(\d+)\s/);
+  if (!m) return "";
+  const url = `https://t.me/${m[1]}/${m[2]}`;
+  return `<p class="sub">Found and checked on its own by the channel watch · <a href="${escapeHtml(url)}" target="_blank" rel="noreferrer">t.me/${escapeHtml(m[1])}/${escapeHtml(m[2])}</a></p>`;
+}
+
 export function renderSharePage(bundle: EvidenceBundle, origin: string): string {
   const { counts, mismatchCount, headline } = summarizeVerdictCounts(bundle);
   const heroClass = mismatchCount > 0 ? "has-false" : counts.TRUE > 0 ? "all-true" : "";
@@ -724,6 +732,7 @@ export function renderSharePage(bundle: EvidenceBundle, origin: string): string 
         <div style="margin-bottom:8px;">${renderTallyPillsHtml(counts)}</div>
         <p class="sub">Checked ${escapeHtml(checkedUtc)}${hasPaidData(bundle) ? ` · ${escapeHtml(renderCostSummary(bundle))}` : ""} · Data by CoinGecko API</p>
         ${bundle.token.resolutionNote ? `<p class="sub">${escapeHtml(bundle.token.resolutionNote)}</p>` : ""}
+        ${renderWatchSourceLine(bundle)}
         <div class="actions">
           <a class="btn-link" href="${escapeHtml(xIntentUrl)}" target="_blank" rel="noreferrer">Share on X</a>
           <button id="copy-link-btn" type="button" class="secondary">Copy link</button>

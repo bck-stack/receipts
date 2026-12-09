@@ -120,3 +120,13 @@ describe("channel watch", () => {
     expect(await freshStore.listRecent()).toEqual([]);
   });
 });
+
+describe("receipt page for a watched post", () => {
+  it("names the channel post the watch found", async () => {
+    const { renderWatchSourceLine } = await import("../src/web/ui.js");
+    const line = renderWatchSourceLine({ inputPost: "https://t.me/SOLTRENDING/20825346\n\nMarket Cap $160,923" } as never);
+    expect(line).toContain('href="https://t.me/SOLTRENDING/20825346"');
+    expect(line).toContain("checked on its own by the channel watch");
+    expect(renderWatchSourceLine({ inputPost: "$JUP up 300%" } as never)).toBe("");
+  });
+});
