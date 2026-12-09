@@ -1484,8 +1484,23 @@ export function renderChannelsPage(card: {
       </section>`
       : "";
   const copies = card.copyGroups ?? [];
+  // Callers that post the same text together more than once.
+  const together = new Map<string, { callers: string[]; times: number }>();
+  for (const g of copies) {
+    const names = [...new Set(g.callers.map((c) => c.toLowerCase()))].sort();
+    const k = names.join("|");
+    const cur = together.get(k) ?? { callers: [...g.callers].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())), times: 0 };
+    cur.times += 1;
+    together.set(k, cur);
+  }
+  const repeat = [...together.values()].filter((t) => t.times >= 2).sort((a, b) => b.times - a.times);
+  const repeatHtml = repeat.length
+    ? `<p class="sub"><strong>Posting together again and again:</strong> ${repeat
+        .map((t) => `${t.callers.map((c) => `t.me/${escapeHtml(c)}`).join(" + ")} (${t.times} times)`)
+        .join(" · ")}</p>`
+    : "";
   const copySection = copies.length
-    ? `<section class="card" id="same-post"><h2 class="section-h">Same post, different callers</h2><p class="sub">Calls whose text matches word for word, posted by different callers within two minutes. A copy is not proof of one owner; the posts are linked so you can compare them.</p><ul class="mini-list">${copies
+    ? `<section class="card" id="same-post"><h2 class="section-h">Same post, different callers</h2><p class="sub">Calls whose text matches word for word, posted by different callers within two minutes. A copy is not proof of one owner; the posts are linked so you can compare them.</p>${repeatHtml}<ul class="mini-list">${copies
         .map(
           (g) =>
             `<li><span class="when">${escapeHtml(formatUtcTime(g.postedAt))}</span> ${g.receipts
