@@ -27,12 +27,102 @@ export interface ChannelCard {
   receipts: WatchReceiptRef[];
 }
 
+export interface CallAuditRef {
+  id: string;
+  createdAt: string;
+  symbol: string;
+  callUrl: string;
+  claimedMultiple: number | null;
+  entry: Verdict;
+  peak: Verdict;
+  /** Today's market cap / market cap at the call, when the call candle exists. */
+  holdMultiple: number | null;
+}
+
+export interface CallerCard {
+  caller: string;
+  audits: number;
+  entryHeld: number;
+  entrySettled: number;
+  peakHeld: number;
+  peakSettled: number;
+  medianClaimedMultiple: number | null;
+  medianHoldMultiple: number | null;
+  /** Audits where holding from the call to now is below the entry. */
+  holdersDown: number;
+  receipts: CallAuditRef[];
+}
+
 export interface Scorecard {
   generatedAt: string;
   since: string | null;
   totalChecks: number;
   channels: ChannelCard[];
   withdrawn: WatchReceiptRef[];
+  /** Call audits (src/calls), per caller; kept apart from the channel checks above. */
+  callers: CallerCard[];
+  totalAudits: number;
+}
+
+export function isCallAudit(b: Pick<EvidenceBundle, "verdicts">): boolean {
+  return b.verdicts.some((v) => v.claim?.type === "call_entry_mcap" || v.claim?.type === "call_peak_mcap");
+}
+
+function median(xs: number[]): number | null {
+  if (xs.length === 0) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : Number(((s[m - 1] + s[m]) / 2).toFixed(2));
+}
+
+export function buildCallerBoard(bundles: EvidenceBundle[], withdrawnIds: Set<string>): CallerCard[] {
+  const by = new Map<string, CallerCard>();
+  const seen = new Set<string>();
+  for (const b of bundles) {
+    if (seen.has(b.id) || withdrawnIds.has(b.id) || !isCallAudit(b)) continue;
+    seen.add(b.id);
+    const src = watchSourceOf(b);
+    if (!src) continue;
+    const entry = b.verdicts.find((v) => v.claim?.type === "call_entry_mcap");
+    const peak = b.verdicts.find((v) => v.claim?.type === "call_peak_mcap");
+    if (!entry || !peak) continue;
+    const metrics = peak.metrics ?? entry.metrics ?? {};
+    const ref: CallAuditRef = {
+      id: b.id,
+      createdAt: b.createdAt,
+      symbol: b.token.symbol,
+      callUrl: src.postUrl,
+      claimedMultiple: typeof metrics.claimedMultiple === "number" ? metrics.claimedMultiple : null,
+      entry: entry.verdict,
+      peak: peak.verdict,
+      holdMultiple: typeof metrics.holdMultiple === "number" ? metrics.holdMultiple : null,
+    };
+    const key = src.channel.toLowerCase();
+    let card = by.get(key);
+    if (!card) {
+      card = { caller: src.channel, audits: 0, entryHeld: 0, entrySettled: 0, peakHeld: 0, peakSettled: 0, medianClaimedMultiple: null, medianHoldMultiple: null, holdersDown: 0, receipts: [] };
+      by.set(key, card);
+    }
+    card.audits += 1;
+    if (ref.entry !== "UNVERIFIABLE") {
+      card.entrySettled += 1;
+      if (ref.entry === "TRUE") card.entryHeld += 1;
+    }
+    if (ref.peak !== "UNVERIFIABLE") {
+      card.peakSettled += 1;
+      if (ref.peak === "TRUE") card.peakHeld += 1;
+    }
+    if (ref.holdMultiple !== null && ref.holdMultiple < 1) card.holdersDown += 1;
+    card.receipts.push(ref);
+  }
+  const cards = [...by.values()].map((c) => {
+    c.medianClaimedMultiple = median(c.receipts.flatMap((r) => (r.claimedMultiple !== null ? [r.claimedMultiple] : [])));
+    c.medianHoldMultiple = median(c.receipts.flatMap((r) => (r.holdMultiple !== null ? [r.holdMultiple] : [])));
+    c.receipts.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+    return c;
+  });
+  cards.sort((a, b) => b.audits - a.audits || a.caller.localeCompare(b.caller));
+  return cards;
 }
 
 const WATCH_SOURCE = /^https:\/\/t\.me\/([A-Za-z0-9_]+)\/(\d+)\s/;
@@ -68,6 +158,7 @@ export function buildScorecard(bundles: EvidenceBundle[], withdrawnIds: Set<stri
       withdrawn.push(ref);
       continue;
     }
+    if (isCallAudit(b)) continue;
     total += 1;
     const key = src.channel.toLowerCase();
     let card = byChannel.get(key);
@@ -95,7 +186,9 @@ export function buildScorecard(bundles: EvidenceBundle[], withdrawnIds: Set<stri
     return c;
   });
   channels.sort((a, b) => b.checks - a.checks || a.channel.localeCompare(b.channel));
-  return { generatedAt: new Date(nowMs).toISOString(), since, totalChecks: total, channels, withdrawn };
+  const callers = buildCallerBoard(bundles, withdrawnIds);
+  const totalAudits = callers.reduce((s, c) => s + c.audits, 0);
+  return { generatedAt: new Date(nowMs).toISOString(), since, totalChecks: total, channels, withdrawn, callers, totalAudits };
 }
 
 /** KV key holding the ids of every receipt the watch made (the recent list keeps only 50). */

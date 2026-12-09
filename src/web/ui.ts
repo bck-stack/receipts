@@ -1369,7 +1369,50 @@ export function renderChannelsPage(card: {
     receipts: Array<{ id: string; createdAt: string; symbol: string; postUrl: string; verdicts: string[] }>;
   }>;
   withdrawn: Array<{ id: string; createdAt: string; symbol: string; postUrl: string }>;
+  callers?: Array<{
+    caller: string;
+    audits: number;
+    entryHeld: number;
+    entrySettled: number;
+    peakHeld: number;
+    peakSettled: number;
+    medianClaimedMultiple: number | null;
+    medianHoldMultiple: number | null;
+    holdersDown: number;
+    receipts: Array<{ id: string; createdAt: string; symbol: string; callUrl: string; claimedMultiple: number | null; entry: string; peak: string; holdMultiple: number | null }>;
+  }>;
+  totalAudits?: number;
 }): string {
+  const callers = card.callers ?? [];
+  const xs = (n: number | null) => (n === null ? "–" : `x${n >= 10 ? n.toFixed(0) : n.toFixed(2)}`);
+  const frac = (a: number, b: number) => (b ? `${a}/${b}` : "–");
+  const mark = (v: string) => (v === "TRUE" ? "held up" : v === "FALSE" ? "did not hold" : "can't check");
+  const callerRows = callers
+    .map(
+      (c) => `<tr><td><a href="https://t.me/${escapeHtml(c.caller)}" target="_blank" rel="noreferrer"><strong>t.me/${escapeHtml(c.caller)}</strong></a></td><td>${c.audits}</td><td>${frac(c.entryHeld, c.entrySettled)}</td><td>${frac(c.peakHeld, c.peakSettled)}</td><td>${xs(c.medianClaimedMultiple)}</td><td><strong>${xs(c.medianHoldMultiple)}</strong></td><td>${c.holdersDown}</td></tr>`
+    )
+    .join("");
+  const callerLists = callers
+    .map((c) => {
+      const items = c.receipts
+        .map(
+          (r) =>
+            `<li><span class="token-pill">${escapeHtml(displaySymbol(r.symbol))}</span><a href="/r/${encodeURIComponent(r.id)}">claimed ${xs(r.claimedMultiple)} · entry ${mark(r.entry)} · peak ${mark(r.peak)} · holding now ${xs(r.holdMultiple)}</a><span class="when">${escapeHtml(formatUtcTime(r.createdAt))} · <a href="${escapeHtml(r.callUrl)}" target="_blank" rel="noreferrer">call</a></span></li>`
+        )
+        .join("");
+      return `<section class="card"><h2 class="section-h">t.me/${escapeHtml(c.caller)} · calls</h2><ul class="mini-list">${items}</ul></section>`;
+    })
+    .join("");
+  const callerCard = `<section class="card hero-card">
+        <h1 class="hero-headline" style="margin-top:0;">Caller report card</h1>
+        <p class="sub">Call trackers post brags such as "x17 call: $9.3K ➡️ $160K". Receipts opens the caller's original post and checks both numbers against CoinGecko's price history: was the token really at the claimed market cap when the call went out, and did it really reach the claimed peak? Then it shows what holding from the call gives today, because a peak is not what a follower takes home.</p>
+        <p class="sub"><strong>${card.totalAudits ?? 0}</strong> calls audited on their own · every row links to its sealed receipt.</p>
+        <div class="tbl-wrap"><table>
+          <tr><th>Caller</th><th>Calls audited</th><th>Entry held up</th><th>Peak held up</th><th>Claimed (median)</th><th>Holding from the call, now (median)</th><th>Holders now below entry</th></tr>
+          ${callerRows || `<tr><td colspan="7">No call audits yet.</td></tr>`}
+        </table></div>
+        <p class="sub" style="margin-top:10px;">Entry: the claimed market cap is inside the price range of the 5-minute candle that holds the call (25% margin). Peak: the highest market cap after the call reached the claim (15% margin). "Can't check" means no pool traded yet when the call went out; it never counts against the caller.</p>
+      </section>`;
   const rows = card.channels
     .map(
       (c) => `<tr><td><a href="https://t.me/${escapeHtml(c.channel)}" target="_blank" rel="noreferrer"><strong>t.me/${escapeHtml(c.channel)}</strong></a></td><td>${c.checks}</td><td>${c.settled}</td><td>${c.claims.TRUE}</td><td>${c.claims.MISLEADING}</td><td>${c.claims.FALSE}</td><td><strong>${c.heldUpPct === null ? "–" : `${c.heldUpPct}%`}</strong></td><td>${c.claims.UNVERIFIABLE}</td></tr>`
@@ -1417,6 +1460,7 @@ export function renderChannelsPage(card: {
   <div class="wrap">
     ${topbar("/channels")}
     <main>
+      ${callerCard}
       <section class="card hero-card">
         <h1 class="hero-headline" style="margin-top:0;">Channel report card</h1>
         <p class="sub">Receipts reads public Telegram call channels on its own and checks the claims in their posts against CoinGecko. This page adds up every one of those checks, per channel. A claim "held up" when CoinGecko's number matched it within the fixed tolerances; claims CoinGecko cannot settle are counted apart and never against the channel.</p>
@@ -1428,6 +1472,7 @@ export function renderChannelsPage(card: {
         <p class="sub" style="margin-top:10px;">Small samples move a lot: read the percentage together with the number of claims behind it.</p>
       </section>
       ${lists}
+      ${callerLists}
       ${withdrawn}
     </main>
     <footer>

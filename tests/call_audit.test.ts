@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { renderChannelsPage } from "../src/web/ui.js";
 import { parseAchievement, parseUsdAmount, callUrlFromLinks, addressFromLinks } from "../src/calls/achievement.js";
 import { auditCall, pickPool } from "../src/calls/audit.js";
 import { runCallWatch, formatCallCaption } from "../src/calls/watchCalls.js";
@@ -185,5 +186,25 @@ describe("call watch", () => {
     kvMap.delete("calls:last:spydefi");
     const second = await runCallWatch(base);
     expect(second[0].status).toBe("skipped");
+  });
+});
+
+describe("caller report card", () => {
+  it("adds up audits per caller, keeps them out of the channel checks, and reports holding from the call", async () => {
+    const { buildScorecard } = await import("../src/watch/scorecard.js");
+    const ach = parseAchievement(ALM_TEXT, ALM_LINKS, achievementPost.url)!;
+    const good = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch(candlesAround(705_900, 761_000, 3_230_000)), maxRetries: 0 });
+    const late = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch(candlesAround(2_000_000, 2_100_000, 3_230_000)), maxRetries: 0 });
+    const store = new MemoryBundleStore();
+    const a = await auditCall({ achievement: ach, achievementPost, call: callPost, client: good, nowMs: ACH_AT * 1000, makeId: () => "rcpt_a", store });
+    const b = await auditCall({ achievement: ach, achievementPost, call: callPost, client: late, nowMs: ACH_AT * 1000, makeId: () => "rcpt_b", store });
+    if (typeof a === "string" || typeof b === "string") throw new Error("audit failed");
+    const card = buildScorecard([a.bundle, b.bundle], new Set());
+    expect(card.channels).toEqual([]);
+    expect(card.totalAudits).toBe(2);
+    expect(card.callers[0]).toMatchObject({ caller: "SIGNALCALLS", audits: 2, entryHeld: 1, entrySettled: 2, peakHeld: 2, peakSettled: 2, medianClaimedMultiple: 4, holdersDown: 1 });
+    const page = renderChannelsPage(card);
+    expect(page).toContain("Caller report card");
+    expect(page).toContain("t.me/SIGNALCALLS");
   });
 });
