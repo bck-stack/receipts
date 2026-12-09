@@ -1408,8 +1408,9 @@ export function renderChannelsPage(card: {
     ${SHARED_CSS}
     .tbl-wrap { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); font-size: 0.92rem; white-space: nowrap; }
-    th { font-size: 0.8rem; text-transform: uppercase; color: var(--muted); }
+    th, td { text-align: left; padding: 8px 8px; border-bottom: 1px solid var(--border); font-size: 0.92rem; }
+    td { white-space: nowrap; }
+    th { font-size: 0.74rem; text-transform: uppercase; color: var(--muted); vertical-align: bottom; }
   </style>
 </head>
 <body>
