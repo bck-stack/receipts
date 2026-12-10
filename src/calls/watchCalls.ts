@@ -68,6 +68,7 @@ export function formatCallCaption(params: {
     ...params.verdicts.map((v) => `${mark(v.verdict)} ${v.claimedDisplay} → ${v.observedDisplay}`),
     "",
     `Receipt: ${params.shareUrl}`,
+    "Data by CoinGecko API",
   ].join("\n");
 }
 

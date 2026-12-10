@@ -149,6 +149,8 @@ describe("call audit", () => {
     const r = await auditCall({ achievement: ach, achievementPost, call: callPost, client, nowMs: ACH_AT * 1000, makeId: () => "rcpt_t4", store: new MemoryBundleStore() });
     if (typeof r === "string") throw new Error(r);
     expect(r.verdicts.map((v) => v.verdict)).toEqual(["UNVERIFIABLE", "TRUE"]);
+    // The first trade is written like the caption's other times, not as a raw ISO stamp.
+    expect(r.verdicts[0].observedDisplay).toMatch(/^no pool traded yet at the call \(first trades (\d{4}-\d{2}-\d{2} )?\d{2}:\d{2} UTC\)$/);
     expect(r.holdMultiple).toBeNull();
   });
 
@@ -164,6 +166,8 @@ describe("call watch", () => {
   it("formats a short caption", () => {
     const c = formatCallCaption({ caller: "SIGNALCALLS", callUrl: "https://t.me/SIGNALCALLS/38455", symbol: "ALM", claimed: "x4", verdicts: [{ verdict: "TRUE", claimedDisplay: "$705.0K", observedDisplay: "$705.9K–$761.0K" }], shareUrl: "https://r/x" });
     expect(c).toContain("✅ $705.0K → $705.9K–$761.0K");
+    // Every post that shows CoinGecko data carries the attribution (the channel-watch posts already did).
+    expect(c.split("\n").at(-1)).toBe("Data by CoinGecko API");
   });
 
   it("audits the newest achievement once, then skips the same caller and token", async () => {

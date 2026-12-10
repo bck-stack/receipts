@@ -220,7 +220,8 @@ export async function auditCall(params: {
     const peakUsd = peakCandle[2] * supply;
     const peakOk = peakUsd >= achievement.peakUsd * (1 - PEAK_TOLERANCE);
     const ohlcvMeta = { sourceUrl: ohlcv.url, fetchedAt: ohlcv.fetchedAt, evidenceSha256: ohlcv.sha256 };
-    const firstTrade = step >= 86400 ? `on ${utc(candles[0][0]).slice(0, 10)}` : utc(candles[0][0]);
+    // Written like the other times in the caption: "05:15 UTC" on 5-minute candles, the date as well otherwise.
+    const firstTrade = step >= 86400 ? `on ${utc(candles[0][0]).slice(0, 10)}` : step === FINE_STEP ? hhmm(candles[0][0]) : `${utc(candles[0][0]).slice(0, 10)} ${hhmm(candles[0][0])}`;
 
     // No candle at the call: the token had no pool on CoinGecko yet (often still on a launchpad's
     // bonding curve), so the entry cannot be checked; the peak after the call still can.
