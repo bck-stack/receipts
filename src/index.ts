@@ -750,6 +750,21 @@ export function createAppHandler(deps: AppDependencies = {}) {
       return Response.json({ ok: true, outcomes, callOutcomes });
     }
 
+    if (request.method === "POST" && url.pathname === "/api/cron/correction") {
+      const secret = (env.WATCH_CRON_SECRET || "").trim();
+      if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
+        return Response.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      const body = (await request.json().catch(() => ({}))) as { id?: string; text?: string };
+      const id = String(body.id || "");
+      const text = String(body.text || "").trim();
+      if (!env.RECEIPTS_KV || !/^rcpt_[a-f0-9]{10}$/.test(id) || text.length < 20 || !(await store.get(id))) {
+        return Response.json({ error: "a known receipt id and a correction text are required" }, { status: 400 });
+      }
+      await env.RECEIPTS_KV.put(`correction:${id}`, text);
+      return Response.json({ ok: true, id });
+    }
+
     if (request.method === "POST" && url.pathname === "/api/cron/rebuild-recent") {
       const secret = (env.WATCH_CRON_SECRET || "").trim();
       if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {

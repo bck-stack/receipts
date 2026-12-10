@@ -42,6 +42,8 @@ export interface CallWatchOutcome {
 
 /** The same caller and token are audited at most once in this window (bots post x4, x5, x6...). */
 const REPEAT_SECONDS = 3 * 86_400;
+/** How old a brag must be before the live watch audits it. */
+export const MIN_BRAG_AGE_MS = 45 * 60_000;
 /** Achievements tried per feed per run (some have no checkable call behind them). */
 const MAX_TRIES = 4;
 
@@ -100,7 +102,10 @@ export async function runCallWatch(opts: CallWatchOptions): Promise<CallWatchOut
       const lastKey = `calls:last:${feed.toLowerCase()}`;
       const last = Number((await opts.kv.get(lastKey)) || 0);
       const posts = await fetchChannelPosts(feed, opts.fetchFn);
-      const fresh = posts.filter((p) => p.number > last);
+      // A brag is audited once it is MIN_BRAG_AGE old: a new token's pools reach CoinGecko a
+      // little later, and an audit run straight away can only see a thin early pool (10 Dec).
+      const matureBefore = nowMs - MIN_BRAG_AGE_MS;
+      const fresh = posts.filter((p) => p.number > last && Date.parse(p.postedAt ?? "") <= matureBefore);
       if (fresh.length === 0) {
         outcomes.push({ feed, status: "no_new_post" });
         continue;

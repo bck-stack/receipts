@@ -180,6 +180,10 @@ describe("call watch", () => {
     const kv = { get: async (k: string) => kvMap.get(k) ?? null, put: async (k: string, v: string) => void kvMap.set(k, v) };
     const posted: string[] = [];
     const base = { feeds: ["spydefi"], kv, store: new MemoryBundleStore(), mode: "pro" as const, apiKey: "k", fetchFn, origin: "https://r", nowMs: ACH_AT * 1000 + 3_600_000, makeId: () => `rcpt_${kvMap.size}`, post: async (c: string) => (posted.push(c), true) };
+    // Ten minutes after the brag it is not audited yet (and the feed pointer does not move).
+    const early = await runCallWatch({ ...base, nowMs: ACH_AT * 1000 + 600_000 });
+    expect(early[0].status).toBe("no_new_post");
+    expect(kvMap.get("calls:last:spydefi")).toBeUndefined();
     const first = await runCallWatch(base);
     expect(first[0].status).toBe("audited");
     expect(posted[0]).toContain("Call audit: @SIGNALCALLS on ALM (x4)");
@@ -379,5 +383,54 @@ describe("history walk and the recent list", () => {
     await auditCall({ achievement: ach, achievementPost, call: callPost, client, nowMs: ACH_AT * 1000, makeId: () => "rcpt_live", store });
     expect((await store.listRecent(10)).map((b) => b.id)).toEqual(["rcpt_live"]);
     expect(await store.get("rcpt_walk")).not.toBeNull();
+  });
+});
+
+describe("liquid pools only", () => {
+  function twoPoolFetch(deepCandles: number[][], otherCandles: number[][], reserves: [string, string]): typeof fetch {
+    return (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      let body: unknown;
+      if (url.includes("/search/pools")) {
+        body = {
+          data: [
+            { id: "bsc_0xthin", attributes: { address: "0xthin", name: "ALM / USDT", reserve_in_usd: reserves[0] }, relationships: { base_token: { data: { id: `bsc_${ADDR}` } } } },
+            { id: "bsc_0xmain", attributes: { address: "0xmain", name: "ALM / WBNB", reserve_in_usd: reserves[1] }, relationships: { base_token: { data: { id: `bsc_${ADDR}` } } } },
+          ],
+        };
+      } else if (url.includes("/pools/0xthin/ohlcv/")) {
+        body = { data: { attributes: { ohlcv_list: deepCandles } } };
+      } else if (url.includes("/pools/0xmain/ohlcv/")) {
+        body = { data: { attributes: { ohlcv_list: otherCandles } } };
+      } else if (url.includes(`/tokens/${ADDR}`)) {
+        body = { data: { attributes: { symbol: "ALM", name: "Asian Lives Matter", price_usd: "0.000001", fdv_usd: "1000000", market_cap_usd: "1000000" } } };
+      } else {
+        return new Response("not found", { status: 404 });
+      }
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as typeof fetch;
+  }
+
+  it("does not call a peak false when another liquid pool shows it was reached", async () => {
+    // The deepest pool at audit time never got near the claim; the other liquid pool did.
+    const fetchFn = twoPoolFetch(candlesAround(705_900, 761_000, 2_000_000), candlesAround(705_900, 761_000, 3_230_000), ["90000", "60000"]);
+    const client = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn, maxRetries: 0 });
+    const ach = parseAchievement(ALM_TEXT, ALM_LINKS, achievementPost.url)!;
+    const r = await auditCall({ achievement: ach, achievementPost, call: callPost, client, nowMs: ACH_AT * 1000, makeId: () => "rcpt_pools", store: new MemoryBundleStore() });
+    if (typeof r === "string") throw new Error(r);
+    expect(r.verdicts.map((v) => v.verdict)).toEqual(["TRUE", "TRUE"]);
+    expect(r.bundle.token.resolutionNote).toContain("0xmain");
+    expect(r.bundle.token.resolutionNote).toContain("2 checked");
+  });
+
+  it("still says false when every liquid pool agrees, and skips tokens with only thin pools", async () => {
+    const low = candlesAround(705_900, 761_000, 2_000_000);
+    const client = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: twoPoolFetch(low, low, ["90000", "60000"]), maxRetries: 0 });
+    const ach = parseAchievement(ALM_TEXT, ALM_LINKS, achievementPost.url)!;
+    const r = await auditCall({ achievement: ach, achievementPost, call: callPost, client, nowMs: ACH_AT * 1000, makeId: () => "rcpt_f", store: new MemoryBundleStore() });
+    if (typeof r === "string") throw new Error(r);
+    expect(r.verdicts[1].verdict).toBe("FALSE");
+    const thin = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: twoPoolFetch(low, low, ["40", "4000"]), maxRetries: 0 });
+    expect(await auditCall({ achievement: ach, achievementPost, call: callPost, client: thin, nowMs: ACH_AT * 1000, makeId: () => "x", store: new MemoryBundleStore() })).toBe("no_pool");
   });
 });

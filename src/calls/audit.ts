@@ -91,16 +91,27 @@ export function tokenAddressFor(achievement: CallAchievement, call: ChannelPost)
 }
 
 /** The deepest pool whose base token is the address; its network is read from the token id. */
-export function pickPool(search: SearchPools, address: string): { network: string; pool: string } | null {
+/** Pools with less liquidity than this are not used: a thin pool's price can be far from the token's. */
+export const MIN_POOL_RESERVE_USD = 5_000;
+const MIN_POOL_RESERVE_TEXT = "US$5,000";
+
+/** The token's own pools, deepest first, with enough liquidity to stand for its price. */
+export function pickPools(search: SearchPools, address: string): Array<{ network: string; pool: string; reserve: number }> {
   const want = address.toLowerCase();
-  let best: { network: string; pool: string; reserve: number } | null = null;
+  const out: Array<{ network: string; pool: string; reserve: number }> = [];
   for (const p of search.data ?? []) {
     const baseId = p.relationships?.base_token?.data?.id ?? "";
     if (!baseId.toLowerCase().endsWith(`_${want}`)) continue;
     const network = baseId.slice(0, baseId.length - address.length - 1);
     const reserve = Number(p.attributes.reserve_in_usd || 0);
-    if (!best || reserve > best.reserve) best = { network, pool: p.attributes.address, reserve };
+    if (reserve >= MIN_POOL_RESERVE_USD) out.push({ network, pool: p.attributes.address, reserve });
   }
+  return out.sort((a, b) => b.reserve - a.reserve);
+}
+
+/** The deepest liquid pool of the token, or null. */
+export function pickPool(search: SearchPools, address: string): { network: string; pool: string } | null {
+  const best = pickPools(search, address)[0];
   return best ? { network: best.network, pool: best.pool } : null;
 }
 
@@ -123,136 +134,180 @@ export async function auditCall(params: {
   const achievedAt = Math.floor(Date.parse(achievementPost.postedAt ?? "") / 1000);
   if (!Number.isFinite(callAt) || !Number.isFinite(achievedAt) || achievedAt <= callAt) return "no_history";
 
-  const search = await client.request<SearchPools>(`/onchain/search/pools?query=${encodeURIComponent(address)}`);
-  const picked = pickPool(search.value, address);
-  if (!picked) return "no_pool";
-  const { network, pool } = picked;
-  const token = await client.request<TokenResp>(`/onchain/networks/${network}/tokens/${address}`);
-  const a = token.value.data.attributes;
-  const price = Number(a.price_usd || 0);
-  const mcap = Number(a.market_cap_usd || 0);
-  const fdv = Number(a.fdv_usd || 0);
-  const basis: "market cap" | "FDV" = mcap > 0 ? "market cap" : "FDV";
-  const nowUsd = mcap > 0 ? mcap : fdv;
-  if (!(price > 0) || !(nowUsd > 0)) return "no_price";
-  const supply = nowUsd / price;
-
-  const span = achievedAt - callAt;
-  const res = span <= MINUTE_SPAN_SECONDS ? RESOLUTIONS[0] : span <= HOUR_SPAN_SECONDS ? RESOLUTIONS[1] : RESOLUTIONS[2];
-  const step = res.step;
-  const ohlcvPath = `/onchain/networks/${network}/pools/${pool}/ohlcv/${res.timeframe}?aggregate=${res.aggregate}&limit=1000&before_timestamp=${achievedAt + step}&token=${address}`;
-  const ohlcv: FetchedEvidence<OhlcvResp> = await client.request<OhlcvResp>(ohlcvPath);
-  const candles = [...(ohlcv.value.data?.attributes?.ohlcv_list ?? [])].sort((x, y) => x[0] - y[0]);
-  const coarseAt = candles.find((c) => c[0] <= callAt && callAt < c[0] + step) ?? candles.find((c) => c[0] >= callAt && c[0] < callAt + step);
-  const after = candles.filter((c) => c[0] + step > callAt && c[0] <= achievedAt);
-  if (after.length === 0) return "no_history";
-
-  // The entry is always read in 5-minute candles at the call itself: an hour or day candle of an
-  // old call spans the whole day's swing and would pass almost any claimed entry. Pools leave
-  // out windows with no trades, so without a candle at the call the last trade before it counts.
-  let entryFetch: FetchedEvidence<OhlcvResp> | null = null;
-  let fine: Candle[] = candles;
-  if (step !== FINE_STEP) {
-    entryFetch = await client.request<OhlcvResp>(
-      `/onchain/networks/${network}/pools/${pool}/ohlcv/minute?aggregate=5&limit=12&before_timestamp=${callAt + FINE_STEP}&token=${address}`,
-    );
-    fine = [...(entryFetch.value.data?.attributes?.ohlcv_list ?? [])].sort((x, y) => x[0] - y[0]);
-  }
-  const fineAt = fine.find((c) => c[0] <= callAt && callAt < c[0] + FINE_STEP);
-  const finePrev = fineAt ? undefined : [...fine].reverse().find((c) => c[0] + FINE_STEP <= callAt && callAt - c[0] <= 3600);
-  const at = fineAt ?? finePrev ?? (step === FINE_STEP ? fine.find((c) => c[0] >= callAt && c[0] < callAt + FINE_STEP) : coarseAt);
-  const atWord = fineAt || (step === FINE_STEP && at) ? "5-minute candle of the call" : finePrev ? "last trade before the call" : `${RESOLUTIONS.find((r) => r.step === step)!.word} of the call`;
-  const atStep = fineAt || finePrev || step === FINE_STEP ? FINE_STEP : step;
-
-  // An hour or day candle that holds the call or the brag also holds time outside the claim
-  // (before the call, after the brag). Those edges are read in 5-minute candles instead.
-  const edgeFetches: Array<FetchedEvidence<OhlcvResp>> = [];
-  let peakSeries: Array<{ c: Candle; fine: boolean }> = after.map((c) => ({ c, fine: step === FINE_STEP }));
-  if (step !== FINE_STEP) {
-    const inner = after.filter((c) => c[0] >= callAt && c[0] + step <= achievedAt);
-    const headEnd = inner.length ? inner[0][0] : achievedAt;
-    const tailStart = inner.length ? inner[inner.length - 1][0] + step : achievedAt;
-    const edges: Candle[] = [];
-    for (const [from, to] of [[callAt, headEnd], [tailStart, achievedAt]] as const) {
-      if (to <= from) continue;
-      const f = await client.request<OhlcvResp>(
-        `/onchain/networks/${network}/pools/${pool}/ohlcv/minute?aggregate=5&limit=${Math.min(1000, Math.ceil((to - from) / FINE_STEP) + 1)}&before_timestamp=${to}&token=${address}`,
-      );
-      edgeFetches.push(f);
-      edges.push(...(f.value.data?.attributes?.ohlcv_list ?? []).filter((c) => c[0] + FINE_STEP > from && c[0] < to));
-    }
-    peakSeries = [...inner.map((c) => ({ c, fine: false })), ...edges.map((c) => ({ c, fine: true }))];
-    if (peakSeries.length === 0) return "no_history";
-  }
-  const peakPick = peakSeries.reduce((m, x) => (x.c[2] > m.c[2] ? x : m));
-  const peakCandle = peakPick.c;
-  const when = (sec: number) => (peakPick.fine ? (step === FINE_STEP ? hhmm(sec) : `${utc(sec).slice(0, 10)} ${hhmm(sec)}`) : step >= 86400 ? utc(sec).slice(0, 10) : `${utc(sec).slice(0, 10)} ${hhmm(sec)}`);
-  const peakUsd = peakCandle[2] * supply;
-  const peakOk = peakUsd >= achievement.peakUsd * (1 - PEAK_TOLERANCE);
-  const ohlcvMeta = { sourceUrl: ohlcv.url, fetchedAt: ohlcv.fetchedAt, evidenceSha256: ohlcv.sha256 };
-  const firstTrade = step >= 86400 ? `on ${utc(candles[0][0]).slice(0, 10)}` : utc(candles[0][0]);
-
-  // No candle at the call: the token had no pool on CoinGecko yet (often still on a launchpad's
-  // bonding curve), so the entry cannot be checked; the peak after the call still can.
-  const entry = at
-    ? finePrev && at === finePrev
-      ? { low: at[4] * supply, high: at[4] * supply, open: at[4] * supply }
-      : { low: at[3] * supply, high: at[2] * supply, open: at[1] * supply }
-    : null;
-  const entryWhen = (sec: number) => (atStep >= 86400 ? utc(sec).slice(0, 10) : step >= 86400 || step === 3600 ? `${utc(sec).slice(0, 10)} ${hhmm(sec)}` : hhmm(sec));
-  const entryMeta = entryFetch ? { sourceUrl: entryFetch.url, fetchedAt: entryFetch.fetchedAt, evidenceSha256: entryFetch.sha256 } : null;
-  const holdMultiple = entry ? nowUsd / entry.open : null;
-  const entryOk = entry
-    ? achievement.entryUsd >= entry.low * (1 - ENTRY_TOLERANCE) && achievement.entryUsd <= entry.high * (1 + ENTRY_TOLERANCE)
-    : null;
-  const metrics: Record<string, number> = {
-    peakUsd: Math.round(peakUsd),
-    nowUsd: Math.round(nowUsd),
-    claimedMultiple: achievement.multiple,
-    callAt,
-    achievedAt,
-    ...(entry
-      ? {
-          entryLowUsd: Math.round(entry.low),
-          entryHighUsd: Math.round(entry.high),
-          entryOpenUsd: Math.round(entry.open),
-          peakMultiple: Number((peakUsd / entry.open).toFixed(2)),
-          holdMultiple: Number((holdMultiple as number).toFixed(2)),
-        }
-      : {}),
+  type Measured = {
+    network: string;
+    pool: string;
+    token: FetchedEvidence<TokenResp>;
+    a: TokenResp["data"]["attributes"];
+    basis: "market cap" | "FDV";
+    verdicts: ClaimVerdict[];
+    sources: FetchedEvidence<unknown>[];
+    entryLow: number | null;
+    entryHigh: number | null;
+    peakUsd: number;
+    peakAt: string;
+    nowUsd: number;
+    holdMultiple: number | null;
   };
-  const holdText = holdMultiple !== null ? ` Holding from the call to now gives x${holdMultiple.toFixed(2)} (${usd(nowUsd)}).` : ` Now ${usd(nowUsd)}.`;
-  const verdicts: ClaimVerdict[] = [
-    {
-      claim: { type: "call_entry_mcap", rawText: `Called at ${usd(achievement.entryUsd)}`, value: achievement.entryUsd, unit: "usd", comparator: "eq" },
-      verdict: entry ? (entryOk ? "TRUE" : "FALSE") : "UNVERIFIABLE",
-      claimedDisplay: usd(achievement.entryUsd),
-      observedDisplay: entry
-        ? `${entry.low === entry.high ? usd(entry.low) : `${usd(entry.low)}–${usd(entry.high)}`} (${basis}, ${atWord}, ${entryWhen(at![0])})`
-        : `no pool traded yet at the call (first trades ${firstTrade})`,
-      observedValue: entry ? Math.round(entry.open) : null,
-      reason: entry
-        ? entryOk
-          ? `When ${achievement.caller} posted the call (${utc(callAt)}), the ${basis} was ${usd(entry.low)}–${usd(entry.high)}; the claimed entry fits.`
-          : `When ${achievement.caller} posted the call (${utc(callAt)}), the ${basis} was ${usd(entry.low)}–${usd(entry.high)}, not ${usd(achievement.entryUsd)}.`
-        : `The call was posted ${utc(callAt)}, before the first pool CoinGecko tracks for this token traded (first trades ${firstTrade}), so the entry cannot be checked.`,
-      ...(entry && entryMeta && at !== coarseAt ? entryMeta : ohlcvMeta),
-      metrics,
-    },
-    {
-      claim: { type: "call_peak_mcap", rawText: `Reached ${usd(achievement.peakUsd)} (x${achievement.multiple})`, value: achievement.peakUsd, unit: "usd", comparator: "gte" },
-      verdict: peakOk ? "TRUE" : "FALSE",
-      claimedDisplay: usd(achievement.peakUsd),
-      observedDisplay: `peak ${usd(peakUsd)} (${when(peakCandle[0])}); now ${usd(nowUsd)}${holdMultiple !== null ? ` (x${holdMultiple.toFixed(2)} from the call)` : ""}`,
-      observedValue: Math.round(peakUsd),
-      reason:
-        (peakOk
-          ? `After the call the ${basis} peaked at ${usd(peakUsd)} (${utc(peakCandle[0])}), so ${usd(achievement.peakUsd)} was reached.`
-          : `After the call the ${basis} peaked at ${usd(peakUsd)} (${utc(peakCandle[0])}), short of ${usd(achievement.peakUsd)}.`) + holdText,
-      ...ohlcvMeta,
-      metrics,
-    },
-  ];
+  const measure = async (network: string, pool: string): Promise<Measured | AuditFailure> => {
+  const token = await client.request<TokenResp>(`/onchain/networks/${network}/tokens/${address}`);
+    const a = token.value.data.attributes;
+    const price = Number(a.price_usd || 0);
+    const mcap = Number(a.market_cap_usd || 0);
+    const fdv = Number(a.fdv_usd || 0);
+    const basis: "market cap" | "FDV" = mcap > 0 ? "market cap" : "FDV";
+    const nowUsd = mcap > 0 ? mcap : fdv;
+    if (!(price > 0) || !(nowUsd > 0)) return "no_price";
+    const supply = nowUsd / price;
+
+    const span = achievedAt - callAt;
+    const res = span <= MINUTE_SPAN_SECONDS ? RESOLUTIONS[0] : span <= HOUR_SPAN_SECONDS ? RESOLUTIONS[1] : RESOLUTIONS[2];
+    const step = res.step;
+    const ohlcvPath = `/onchain/networks/${network}/pools/${pool}/ohlcv/${res.timeframe}?aggregate=${res.aggregate}&limit=1000&before_timestamp=${achievedAt + step}&token=${address}`;
+    const ohlcv: FetchedEvidence<OhlcvResp> = await client.request<OhlcvResp>(ohlcvPath);
+    const candles = [...(ohlcv.value.data?.attributes?.ohlcv_list ?? [])].sort((x, y) => x[0] - y[0]);
+    const coarseAt = candles.find((c) => c[0] <= callAt && callAt < c[0] + step) ?? candles.find((c) => c[0] >= callAt && c[0] < callAt + step);
+    const after = candles.filter((c) => c[0] + step > callAt && c[0] <= achievedAt);
+    if (after.length === 0) return "no_history";
+
+    // The entry is always read in 5-minute candles at the call itself: an hour or day candle of an
+    // old call spans the whole day's swing and would pass almost any claimed entry. Pools leave
+    // out windows with no trades, so without a candle at the call the last trade before it counts.
+    let entryFetch: FetchedEvidence<OhlcvResp> | null = null;
+    let fine: Candle[] = candles;
+    if (step !== FINE_STEP) {
+      entryFetch = await client.request<OhlcvResp>(
+        `/onchain/networks/${network}/pools/${pool}/ohlcv/minute?aggregate=5&limit=12&before_timestamp=${callAt + FINE_STEP}&token=${address}`,
+      );
+      fine = [...(entryFetch.value.data?.attributes?.ohlcv_list ?? [])].sort((x, y) => x[0] - y[0]);
+    }
+    const fineAt = fine.find((c) => c[0] <= callAt && callAt < c[0] + FINE_STEP);
+    const finePrev = fineAt ? undefined : [...fine].reverse().find((c) => c[0] + FINE_STEP <= callAt && callAt - c[0] <= 3600);
+    const at = fineAt ?? finePrev ?? (step === FINE_STEP ? fine.find((c) => c[0] >= callAt && c[0] < callAt + FINE_STEP) : coarseAt);
+    const atWord = fineAt || (step === FINE_STEP && at) ? "5-minute candle of the call" : finePrev ? "last trade before the call" : `${RESOLUTIONS.find((r) => r.step === step)!.word} of the call`;
+    const atStep = fineAt || finePrev || step === FINE_STEP ? FINE_STEP : step;
+
+    // An hour or day candle that holds the call or the brag also holds time outside the claim
+    // (before the call, after the brag). Those edges are read in 5-minute candles instead.
+    const edgeFetches: Array<FetchedEvidence<OhlcvResp>> = [];
+    let peakSeries: Array<{ c: Candle; fine: boolean }> = after.map((c) => ({ c, fine: step === FINE_STEP }));
+    if (step !== FINE_STEP) {
+      const inner = after.filter((c) => c[0] >= callAt && c[0] + step <= achievedAt);
+      const headEnd = inner.length ? inner[0][0] : achievedAt;
+      const tailStart = inner.length ? inner[inner.length - 1][0] + step : achievedAt;
+      const edges: Candle[] = [];
+      for (const [from, to] of [[callAt, headEnd], [tailStart, achievedAt]] as const) {
+        if (to <= from) continue;
+        const f = await client.request<OhlcvResp>(
+          `/onchain/networks/${network}/pools/${pool}/ohlcv/minute?aggregate=5&limit=${Math.min(1000, Math.ceil((to - from) / FINE_STEP) + 1)}&before_timestamp=${to}&token=${address}`,
+        );
+        edgeFetches.push(f);
+        edges.push(...(f.value.data?.attributes?.ohlcv_list ?? []).filter((c) => c[0] + FINE_STEP > from && c[0] < to));
+      }
+      peakSeries = [...inner.map((c) => ({ c, fine: false })), ...edges.map((c) => ({ c, fine: true }))];
+      if (peakSeries.length === 0) return "no_history";
+    }
+    const peakPick = peakSeries.reduce((m, x) => (x.c[2] > m.c[2] ? x : m));
+    const peakCandle = peakPick.c;
+    const when = (sec: number) => (peakPick.fine ? (step === FINE_STEP ? hhmm(sec) : `${utc(sec).slice(0, 10)} ${hhmm(sec)}`) : step >= 86400 ? utc(sec).slice(0, 10) : `${utc(sec).slice(0, 10)} ${hhmm(sec)}`);
+    const peakUsd = peakCandle[2] * supply;
+    const peakOk = peakUsd >= achievement.peakUsd * (1 - PEAK_TOLERANCE);
+    const ohlcvMeta = { sourceUrl: ohlcv.url, fetchedAt: ohlcv.fetchedAt, evidenceSha256: ohlcv.sha256 };
+    const firstTrade = step >= 86400 ? `on ${utc(candles[0][0]).slice(0, 10)}` : utc(candles[0][0]);
+
+    // No candle at the call: the token had no pool on CoinGecko yet (often still on a launchpad's
+    // bonding curve), so the entry cannot be checked; the peak after the call still can.
+    const entry = at
+      ? finePrev && at === finePrev
+        ? { low: at[4] * supply, high: at[4] * supply, open: at[4] * supply }
+        : { low: at[3] * supply, high: at[2] * supply, open: at[1] * supply }
+      : null;
+    const entryWhen = (sec: number) => (atStep >= 86400 ? utc(sec).slice(0, 10) : step >= 86400 || step === 3600 ? `${utc(sec).slice(0, 10)} ${hhmm(sec)}` : hhmm(sec));
+    const entryMeta = entryFetch ? { sourceUrl: entryFetch.url, fetchedAt: entryFetch.fetchedAt, evidenceSha256: entryFetch.sha256 } : null;
+    const holdMultiple = entry ? nowUsd / entry.open : null;
+    const entryOk = entry
+      ? achievement.entryUsd >= entry.low * (1 - ENTRY_TOLERANCE) && achievement.entryUsd <= entry.high * (1 + ENTRY_TOLERANCE)
+      : null;
+    const metrics: Record<string, number> = {
+      peakUsd: Math.round(peakUsd),
+      nowUsd: Math.round(nowUsd),
+      claimedMultiple: achievement.multiple,
+      callAt,
+      achievedAt,
+      ...(entry
+        ? {
+            entryLowUsd: Math.round(entry.low),
+            entryHighUsd: Math.round(entry.high),
+            entryOpenUsd: Math.round(entry.open),
+            peakMultiple: Number((peakUsd / entry.open).toFixed(2)),
+            holdMultiple: Number((holdMultiple as number).toFixed(2)),
+          }
+        : {}),
+    };
+    const holdText = holdMultiple !== null ? ` Holding from the call to now gives x${holdMultiple.toFixed(2)} (${usd(nowUsd)}).` : ` Now ${usd(nowUsd)}.`;
+    const verdicts: ClaimVerdict[] = [
+      {
+        claim: { type: "call_entry_mcap", rawText: `Called at ${usd(achievement.entryUsd)}`, value: achievement.entryUsd, unit: "usd", comparator: "eq" },
+        verdict: entry ? (entryOk ? "TRUE" : "FALSE") : "UNVERIFIABLE",
+        claimedDisplay: usd(achievement.entryUsd),
+        observedDisplay: entry
+          ? `${entry.low === entry.high ? usd(entry.low) : `${usd(entry.low)}–${usd(entry.high)}`} (${basis}, ${atWord}, ${entryWhen(at![0])})`
+          : `no pool traded yet at the call (first trades ${firstTrade})`,
+        observedValue: entry ? Math.round(entry.open) : null,
+        reason: entry
+          ? entryOk
+            ? `When ${achievement.caller} posted the call (${utc(callAt)}), the ${basis} was ${usd(entry.low)}–${usd(entry.high)}; the claimed entry fits.`
+            : `When ${achievement.caller} posted the call (${utc(callAt)}), the ${basis} was ${usd(entry.low)}–${usd(entry.high)}, not ${usd(achievement.entryUsd)}.`
+          : `The call was posted ${utc(callAt)}, before the first pool CoinGecko tracks for this token traded (first trades ${firstTrade}), so the entry cannot be checked.`,
+        ...(entry && entryMeta && at !== coarseAt ? entryMeta : ohlcvMeta),
+        metrics,
+      },
+      {
+        claim: { type: "call_peak_mcap", rawText: `Reached ${usd(achievement.peakUsd)} (x${achievement.multiple})`, value: achievement.peakUsd, unit: "usd", comparator: "gte" },
+        verdict: peakOk ? "TRUE" : "FALSE",
+        claimedDisplay: usd(achievement.peakUsd),
+        observedDisplay: `peak ${usd(peakUsd)} (${when(peakCandle[0])}); now ${usd(nowUsd)}${holdMultiple !== null ? ` (x${holdMultiple.toFixed(2)} from the call)` : ""}`,
+        observedValue: Math.round(peakUsd),
+        reason:
+          (peakOk
+            ? `After the call the ${basis} peaked at ${usd(peakUsd)} (${utc(peakCandle[0])}), so ${usd(achievement.peakUsd)} was reached.`
+            : `After the call the ${basis} peaked at ${usd(peakUsd)} (${utc(peakCandle[0])}), short of ${usd(achievement.peakUsd)}.`) + holdText,
+        ...ohlcvMeta,
+        metrics,
+      },
+    ];
+    return {
+      network,
+      pool,
+      token,
+      a,
+      basis,
+      verdicts,
+      sources: [token, ohlcv, ...(entryFetch ? [entryFetch] : []), ...edgeFetches] as FetchedEvidence<unknown>[],
+      entryLow: entry ? entry.low : null,
+      entryHigh: entry ? entry.high : null,
+      peakUsd,
+      peakAt: utc(peakCandle[0]),
+      nowUsd,
+      holdMultiple,
+    };
+  };
+
+  const search = await client.request<SearchPools>(`/onchain/search/pools?query=${encodeURIComponent(address)}`);
+  const pools = pickPools(search.value, address);
+  if (pools.length === 0) return "no_pool";
+  // A claim is called false only if it fails on every liquid pool of the token (up to three):
+  // a brag can be measured on a pool that is not the deepest at the moment of the audit.
+  let m: Measured | AuditFailure = await measure(pools[0].network, pools[0].pool);
+  const falses = (x: Measured) => x.verdicts.filter((v) => v.verdict === "FALSE").length;
+  for (const alt of pools.slice(1, 3)) {
+    if (typeof m === "string" || falses(m) === 0) break;
+    const other = await measure(alt.network, alt.pool);
+    if (typeof other !== "string" && falses(other) < falses(m)) m = other;
+  }
+  if (typeof m === "string") return m;
+  const { network, pool, token, a, basis, verdicts, peakUsd, nowUsd, holdMultiple } = m;
+  const checkedPools = pools.slice(0, 3).length;
 
   const inputPost = [
     `${call.url} `,
@@ -263,7 +318,7 @@ export async function auditCall(params: {
     `Original call, ${call.postedAt}:`,
     call.text,
   ].join("\n");
-  const sources = [search, token, ohlcv, ...(entryFetch ? [entryFetch] : []), ...edgeFetches];
+  const sources = [search, ...m.sources];
   const built = await buildSealedCore({
     id: params.makeId(),
     createdAt: new Date(params.nowMs).toISOString(),
@@ -273,7 +328,7 @@ export async function auditCall(params: {
       symbol: a.symbol || achievement.tokenName,
       name: a.name || achievement.tokenName,
       coingeckoCoinId: null,
-      resolutionNote: `${network} pool ${pool} (deepest pool for this token); ${basis} history = price history x today's ${basis} / price`,
+      resolutionNote: `${network} pool ${pool} (${pool === pools[0].pool ? "deepest" : "a liquid"} pool of ${checkedPools} checked, each with at least ${MIN_POOL_RESERVE_TEXT} in reserves); ${basis} history = price history x today's ${basis} / price`,
     },
     verdicts,
     sources,
@@ -285,10 +340,10 @@ export async function auditCall(params: {
     verdicts,
     network,
     basis,
-    entryLowUsd: entry?.low ?? null,
-    entryHighUsd: entry?.high ?? null,
+    entryLowUsd: m.entryLow,
+    entryHighUsd: m.entryHigh,
     peakUsd,
-    peakAt: utc(peakCandle[0]),
+    peakAt: m.peakAt,
     nowUsd,
     holdMultiple,
   };
