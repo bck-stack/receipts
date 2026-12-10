@@ -80,6 +80,21 @@ function hhmm(sec: number): string {
   return new Date(sec * 1000).toISOString().slice(11, 16) + " UTC";
 }
 
+/**
+ * A time inside a 5-minute series, read next to the brag: "16:30 UTC" on the brag's own UTC day,
+ * "2026-12-08 16:30 UTC" otherwise. Five-minute candles cover calls up to 80 hours old, and on
+ * 10 Dec a call made on 8 Dec 16:31 was shown as "16:30 UTC" in a post about a peak at 11:45 that day.
+ */
+function fineTime(sec: number, achievedAt: number): string {
+  const day = (s: number) => new Date(s * 1000).toISOString().slice(0, 10);
+  return day(sec) === day(achievedAt) ? hhmm(sec) : `${day(sec)} ${hhmm(sec)}`;
+}
+
+/** "2.23", and two significant digits below 0.1 so a token that fell to almost nothing reads "0.0033", not "0.00". */
+export function formatMultiple(m: number): string {
+  return m >= 0.1 || m === 0 ? m.toFixed(2) : m.toPrecision(2);
+}
+
 /** The token named by the achievement's links, the call post's links, or the call post's text. */
 export function tokenAddressFor(achievement: CallAchievement, call: ChannelPost): string | null {
   if (achievement.address) return achievement.address;
@@ -216,12 +231,12 @@ export async function auditCall(params: {
     }
     const peakPick = peakSeries.reduce((m, x) => (x.c[2] > m.c[2] ? x : m));
     const peakCandle = peakPick.c;
-    const when = (sec: number) => (peakPick.fine ? (step === FINE_STEP ? hhmm(sec) : `${utc(sec).slice(0, 10)} ${hhmm(sec)}`) : step >= 86400 ? utc(sec).slice(0, 10) : `${utc(sec).slice(0, 10)} ${hhmm(sec)}`);
+    const when = (sec: number) => (peakPick.fine ? (step === FINE_STEP ? fineTime(sec, achievedAt) : `${utc(sec).slice(0, 10)} ${hhmm(sec)}`) : step >= 86400 ? utc(sec).slice(0, 10) : `${utc(sec).slice(0, 10)} ${hhmm(sec)}`);
     const peakUsd = peakCandle[2] * supply;
     const peakOk = peakUsd >= achievement.peakUsd * (1 - PEAK_TOLERANCE);
     const ohlcvMeta = { sourceUrl: ohlcv.url, fetchedAt: ohlcv.fetchedAt, evidenceSha256: ohlcv.sha256 };
-    // Written like the other times in the caption: "05:15 UTC" on 5-minute candles, the date as well otherwise.
-    const firstTrade = step >= 86400 ? `on ${utc(candles[0][0]).slice(0, 10)}` : step === FINE_STEP ? hhmm(candles[0][0]) : `${utc(candles[0][0]).slice(0, 10)} ${hhmm(candles[0][0])}`;
+    // Written like the other times in the caption: "05:15 UTC" on the brag's day, the date as well otherwise.
+    const firstTrade = step >= 86400 ? `on ${utc(candles[0][0]).slice(0, 10)}` : step === FINE_STEP ? fineTime(candles[0][0], achievedAt) : `${utc(candles[0][0]).slice(0, 10)} ${hhmm(candles[0][0])}`;
 
     // No candle at the call: the token had no pool on CoinGecko yet (often still on a launchpad's
     // bonding curve), so the entry cannot be checked; the peak after the call still can.
@@ -230,7 +245,7 @@ export async function auditCall(params: {
         ? { low: at[4] * supply, high: at[4] * supply, open: at[4] * supply }
         : { low: at[3] * supply, high: at[2] * supply, open: at[1] * supply }
       : null;
-    const entryWhen = (sec: number) => (atStep >= 86400 ? utc(sec).slice(0, 10) : step >= 86400 || step === 3600 ? `${utc(sec).slice(0, 10)} ${hhmm(sec)}` : hhmm(sec));
+    const entryWhen = (sec: number) => (atStep >= 86400 ? utc(sec).slice(0, 10) : step >= 86400 || step === 3600 ? `${utc(sec).slice(0, 10)} ${hhmm(sec)}` : fineTime(sec, achievedAt));
     const entryMeta = entryFetch ? { sourceUrl: entryFetch.url, fetchedAt: entryFetch.fetchedAt, evidenceSha256: entryFetch.sha256 } : null;
     const holdMultiple = entry ? nowUsd / entry.open : null;
     const entryOk = entry
@@ -248,11 +263,11 @@ export async function auditCall(params: {
             entryHighUsd: Math.round(entry.high),
             entryOpenUsd: Math.round(entry.open),
             peakMultiple: Number((peakUsd / entry.open).toFixed(2)),
-            holdMultiple: Number((holdMultiple as number).toFixed(2)),
+            holdMultiple: Number(formatMultiple(holdMultiple as number)),
           }
         : {}),
     };
-    const holdText = holdMultiple !== null ? ` Holding from the call to now gives x${holdMultiple.toFixed(2)} (${usd(nowUsd)}).` : ` Now ${usd(nowUsd)}.`;
+    const holdText = holdMultiple !== null ? ` Holding from the call to now gives x${formatMultiple(holdMultiple)} (${usd(nowUsd)}).` : ` Now ${usd(nowUsd)}.`;
     const verdicts: ClaimVerdict[] = [
       {
         claim: { type: "call_entry_mcap", rawText: `Called at ${usd(achievement.entryUsd)}`, value: achievement.entryUsd, unit: "usd", comparator: "eq" },
@@ -274,7 +289,7 @@ export async function auditCall(params: {
         claim: { type: "call_peak_mcap", rawText: `Reached ${usd(achievement.peakUsd)} (x${achievement.multiple})`, value: achievement.peakUsd, unit: "usd", comparator: "gte" },
         verdict: peakOk ? "TRUE" : "FALSE",
         claimedDisplay: usd(achievement.peakUsd),
-        observedDisplay: `peak ${usd(peakUsd)} (${when(peakCandle[0])}); now ${usd(nowUsd)}${holdMultiple !== null ? ` (x${holdMultiple.toFixed(2)} from the call)` : ""}`,
+        observedDisplay: `peak ${usd(peakUsd)} (${when(peakCandle[0])}); now ${usd(nowUsd)}${holdMultiple !== null ? ` (x${formatMultiple(holdMultiple)} from the call)` : ""}`,
         observedValue: Math.round(peakUsd),
         reason:
           (peakOk

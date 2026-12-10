@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderChannelsPage } from "../src/web/ui.js";
 import { parseAchievement, parseUsdAmount, callUrlFromLinks, addressFromLinks } from "../src/calls/achievement.js";
-import { auditCall, pickPool } from "../src/calls/audit.js";
+import { auditCall, pickPool, formatMultiple } from "../src/calls/audit.js";
 import { runCallWatch, formatCallCaption } from "../src/calls/watchCalls.js";
 import { CoinGeckoClient } from "../src/coingecko/client.js";
 import { MemoryBundleStore } from "../src/bundle/store.js";
@@ -152,6 +152,26 @@ describe("call audit", () => {
     // The first trade is written like the caption's other times, not as a raw ISO stamp.
     expect(r.verdicts[0].observedDisplay).toMatch(/^no pool traded yet at the call \(first trades (\d{4}-\d{2}-\d{2} )?\d{2}:\d{2} UTC\)$/);
     expect(r.holdMultiple).toBeNull();
+  });
+
+  it("dates the call candle and the peak when they are not on the brag's day (10 Dec: an 8 Dec call read as today)", async () => {
+    const client = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch(candlesAround(705_900, 761_000, 3_230_000)), maxRetries: 0 });
+    const ach = parseAchievement(ALM_TEXT, ALM_LINKS, achievementPost.url)!;
+    const twoDaysLater = { ...achievementPost, postedAt: "2026-12-10T05:00:00.000Z" };
+    const r = await auditCall({ achievement: ach, achievementPost: twoDaysLater, call: callPost, client, nowMs: Date.parse("2026-12-10T05:10:00Z"), makeId: () => "rcpt_t5", store: new MemoryBundleStore() });
+    if (typeof r === "string") throw new Error(r);
+    expect(r.verdicts[0].observedDisplay).toContain("5-minute candle of the call, 2026-12-08 07:05 UTC)");
+    expect(r.verdicts[1].observedDisplay).toMatch(/^peak \$3\.23M \(2026-12-08 08:05 UTC\)/);
+    // On the brag's own day the time stays short.
+    const sameDay = await auditCall({ achievement: ach, achievementPost, call: callPost, client, nowMs: ACH_AT * 1000, makeId: () => "rcpt_t6", store: new MemoryBundleStore() });
+    if (typeof sameDay === "string") throw new Error(sameDay);
+    expect(sameDay.verdicts[0].observedDisplay).toContain("5-minute candle of the call, 07:05 UTC)");
+  });
+
+  it("writes a multiple near zero with two significant digits, not x0.00 (10 Dec: $16.0K call, now $52)", () => {
+    expect(formatMultiple(53 / 16_000)).toBe("0.0033");
+    expect(formatMultiple(2.2296)).toBe("2.23");
+    expect(formatMultiple(0.24)).toBe("0.24");
   });
 
   it("gives up without a token address", async () => {
