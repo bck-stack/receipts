@@ -209,3 +209,64 @@ describe("CoinGeckoClient", () => {
     await expect(failClient.getTokenData("bad")).rejects.toThrow(CoinGeckoApiError);
   });
 });
+
+describe("CoinGecko Demo keys", () => {
+  const body = () => JSON.stringify(loadFixture("gecko_large_jup_token.json").body);
+  const wrongKeyType = () =>
+    new Response(
+      JSON.stringify({ status: { error_code: 10010, error_message: "Invalid API Key. Wrong key type. If using a Pro key, your root URL must be pro-api.coingecko.com" } }),
+      { status: 401 }
+    );
+
+  it("demo mode sends the key to api.coingecko.com with the demo header", async () => {
+    const seen: Array<{ url: string; headers: Record<string, string> }> = [];
+    const client = new CoinGeckoClient({
+      mode: "demo",
+      apiKey: "CG-demo",
+      fetchFn: async (input, init) => {
+        seen.push({ url: String(input), headers: init?.headers as Record<string, string> });
+        return new Response(body(), { status: 200 });
+      },
+    });
+    const res = await client.getTokenData(JUP);
+    expect(seen).toHaveLength(1);
+    expect(seen[0].url).toBe(`https://api.coingecko.com/api/v3/onchain/networks/solana/tokens/${JUP}`);
+    expect(seen[0].headers["x-cg-demo-api-key"]).toBe("CG-demo");
+    expect(seen[0].headers["x-cg-pro-api-key"]).toBeUndefined();
+    expect(res.mode).toBe("demo");
+  });
+
+  it("a Demo key configured as pro switches to the demo root after CoinGecko's error 10010, once", async () => {
+    const seen: string[] = [];
+    const client = new CoinGeckoClient({
+      mode: "pro",
+      apiKey: "CG-demo",
+      fetchFn: async (input, init) => {
+        const url = String(input);
+        seen.push(url);
+        if (url.startsWith("https://pro-api.coingecko.com/")) return wrongKeyType();
+        expect((init?.headers as Record<string, string>)["x-cg-demo-api-key"]).toBe("CG-demo");
+        return new Response(body(), { status: 200 });
+      },
+    });
+    const first = await client.getTokenData(JUP);
+    const second = await client.getTokenData(JUP);
+    expect(first.mode).toBe("demo");
+    expect(second.mode).toBe("demo");
+    expect(seen.filter((u) => u.startsWith("https://pro-api.coingecko.com/"))).toHaveLength(1);
+    expect(seen.filter((u) => u.startsWith("https://api.coingecko.com/api/v3/onchain/"))).toHaveLength(2);
+  });
+
+  it("other client errors keep failing as before and carry CoinGecko's error code", async () => {
+    const client = new CoinGeckoClient({
+      mode: "pro",
+      apiKey: "CG-x",
+      fetchFn: async () =>
+        new Response(JSON.stringify({ status: { error_code: 10005, error_message: "Plan Restricted" } }), { status: 403 }),
+    });
+    const err = await client.getTokenData(JUP).catch((e) => e);
+    expect(err).toBeInstanceOf(CoinGeckoApiError);
+    expect(err.errorCode).toBe(10005);
+    expect(err.message).toBe("CoinGecko HTTP 403 (error 10005)");
+  });
+});

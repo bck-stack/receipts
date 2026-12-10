@@ -37,13 +37,19 @@ export interface CoinGeckoClientOptions {
 export class CoinGeckoApiError extends Error {
   readonly status: number;
   readonly url: string;
-  constructor(message: string, status: number, url: string) {
+  /** CoinGecko's own status.error_code from the response body, when it sent one. */
+  readonly errorCode?: number;
+  constructor(message: string, status: number, url: string, errorCode?: number) {
     super(message);
     this.name = "CoinGeckoApiError";
     this.status = status;
     this.url = url;
+    this.errorCode = errorCode;
   }
 }
+
+/** CoinGecko's answer to a Demo key sent to the Pro root URL ("Wrong key type"). */
+export const WRONG_KEY_TYPE_PRO_ROOT = 10010;
 
 /** A paid x402 request that failed after the payment was signed. Never retried. */
 export class X402PaymentError extends CoinGeckoApiError {
@@ -85,6 +91,7 @@ export class CoinGeckoClient {
 
   constructor(options: CoinGeckoClientOptions) {
     this.mode = options.mode;
+    this.demoKey = options.mode === "demo";
     this.x402Enabled = Boolean(options.x402Enabled);
     this.apiKey = (options.apiKey || "").trim();
     this.fetchFn = options.fetchFn || ((input, init) => fetch(input, init));
@@ -99,6 +106,9 @@ export class CoinGeckoClient {
   /** Set after a payment fails, so the rest of the check uses the API key instead of paying. */
   private x402Stopped = false;
 
+  /** Set when CoinGecko says the key is a Demo key (or the mode says so): api.coingecko.com from then on. */
+  private demoKey = false;
+
   private resolveUrlAndHeaders(
     v3Path: string
   ): { url: string; headers: Record<string, string>; effectiveMode: CoinGeckoMode } {
@@ -108,6 +118,17 @@ export class CoinGeckoClient {
         url: `https://pro-api.coingecko.com/api/v3/x402${v3Path}`,
         headers: { Accept: "application/json" },
         effectiveMode: "x402",
+      };
+    }
+
+    if (this.demoKey && this.apiKey) {
+      return {
+        url: `https://api.coingecko.com/api/v3${v3Path}`,
+        headers: {
+          "x-cg-demo-api-key": this.apiKey,
+          Accept: "application/json",
+        },
+        effectiveMode: "demo",
       };
     }
 
@@ -139,6 +160,20 @@ export class CoinGeckoClient {
   }
 
   async request<T>(v3Path: string): Promise<FetchedEvidence<T>> {
+    try {
+      return await this.requestRouted<T>(v3Path);
+    } catch (err) {
+      // A free Demo key configured as "pro": CoinGecko names the problem (error 10010), so the
+      // rest of this client uses the Demo root URL and header instead of failing every request.
+      if (err instanceof CoinGeckoApiError && err.errorCode === WRONG_KEY_TYPE_PRO_ROOT && !this.demoKey && this.apiKey) {
+        this.demoKey = true;
+        return this.requestRouted<T>(v3Path);
+      }
+      throw err;
+    }
+  }
+
+  private async requestRouted<T>(v3Path: string): Promise<FetchedEvidence<T>> {
     const target = this.resolveUrlAndHeaders(v3Path);
     if (target.effectiveMode !== "x402" || !this.apiKey) {
       return this.requestFrom<T>(target);
@@ -225,7 +260,20 @@ export class CoinGeckoClient {
         }
 
         if (!res.ok) {
-          throw new CoinGeckoApiError(`CoinGecko HTTP ${res.status}`, res.status, url);
+          const body = await res.text().catch(() => "");
+          let errorCode: number | undefined;
+          try {
+            const code = (JSON.parse(body) as { status?: { error_code?: unknown } })?.status?.error_code;
+            if (typeof code === "number") errorCode = code;
+          } catch {
+            // not JSON: keep the HTTP status only
+          }
+          throw new CoinGeckoApiError(
+            `CoinGecko HTTP ${res.status}${errorCode !== undefined ? ` (error ${errorCode})` : ""}`,
+            res.status,
+            url,
+            errorCode
+          );
         }
 
         const raw = await res.text();

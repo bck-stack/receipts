@@ -134,7 +134,7 @@ function getStore(env: Env, deps?: AppDependencies): BundleStore {
 
 function resolveMode(env: Env): CoinGeckoMode {
   const raw = (env.COINGECKO_API_MODE || "").trim().toLowerCase();
-  if (raw === "x402" || raw === "pro" || raw === "public") return raw;
+  if (raw === "x402" || raw === "pro" || raw === "demo" || raw === "public") return raw;
   return env.COINGECKO_API_KEY ? "pro" : "public";
 }
 

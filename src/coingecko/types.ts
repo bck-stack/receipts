@@ -1,4 +1,5 @@
-export type CoinGeckoMode = "pro" | "x402" | "public";
+/** "pro": paid key on pro-api.coingecko.com; "demo": free Demo key on api.coingecko.com. */
+export type CoinGeckoMode = "pro" | "demo" | "x402" | "public";
 
 export interface FetchedEvidence<T> {
   value: T;

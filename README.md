@@ -34,11 +34,11 @@ Token posts on X and Telegram are full of numbers nobody checks: "liquidity $5M"
   Expected output summary:
   ```text
    Test Files  29 passed (29)
-        Tests  239 passed (239)
+        Tests  242 passed (242)
   ```
 - **Run live with CoinGecko & OpenRouter keys:**
   ```bash
-  cp .env.example .env   # add COINGECKO_API_KEY and optional OPENROUTER_API_KEY
+  cp .env.example .env   # add COINGECKO_API_KEY (a free Demo key: also set COINGECKO_API_MODE=demo) and optional OPENROUTER_API_KEY
   npm run eval
   npm run dev
   ```
