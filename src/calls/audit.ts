@@ -92,8 +92,13 @@ export function tokenAddressFor(achievement: CallAchievement, call: ChannelPost)
 
 /** The deepest pool whose base token is the address; its network is read from the token id. */
 /** Pools with less liquidity than this are not used: a thin pool's price can be far from the token's. */
-export const MIN_POOL_RESERVE_USD = 5_000;
-const MIN_POOL_RESERVE_TEXT = "US$5,000";
+/**
+ * A pool stands for the token's price only if it actually traded between the call and the brag:
+ * on 9 Dec a thin pool whose candles all had zero volume showed a peak a third below the token's
+ * real one. Its candles' USD volume over the window must reach this much.
+ */
+export const MIN_WINDOW_VOLUME_USD = 500;
+const MIN_WINDOW_VOLUME_TEXT = "US$500";
 
 /** The token's own pools, deepest first, with enough liquidity to stand for its price. */
 export function pickPools(search: SearchPools, address: string): Array<{ network: string; pool: string; reserve: number }> {
@@ -104,7 +109,7 @@ export function pickPools(search: SearchPools, address: string): Array<{ network
     if (!baseId.toLowerCase().endsWith(`_${want}`)) continue;
     const network = baseId.slice(0, baseId.length - address.length - 1);
     const reserve = Number(p.attributes.reserve_in_usd || 0);
-    if (reserve >= MIN_POOL_RESERVE_USD) out.push({ network, pool: p.attributes.address, reserve });
+    out.push({ network, pool: p.attributes.address, reserve });
   }
   return out.sort((a, b) => b.reserve - a.reserve);
 }
@@ -148,6 +153,7 @@ export async function auditCall(params: {
     peakAt: string;
     nowUsd: number;
     holdMultiple: number | null;
+    windowVolume: number;
   };
   const measure = async (network: string, pool: string): Promise<Measured | AuditFailure> => {
   const token = await client.request<TokenResp>(`/onchain/networks/${network}/tokens/${address}`);
@@ -169,6 +175,7 @@ export async function auditCall(params: {
     const coarseAt = candles.find((c) => c[0] <= callAt && callAt < c[0] + step) ?? candles.find((c) => c[0] >= callAt && c[0] < callAt + step);
     const after = candles.filter((c) => c[0] + step > callAt && c[0] <= achievedAt);
     if (after.length === 0) return "no_history";
+    const windowVolume = after.reduce((sum, c) => sum + (Number(c[5]) || 0), 0);
 
     // The entry is always read in 5-minute candles at the call itself: an hour or day candle of an
     // old call spans the whole day's swing and would pass almost any claimed entry. Pools leave
@@ -290,24 +297,43 @@ export async function auditCall(params: {
       peakAt: utc(peakCandle[0]),
       nowUsd,
       holdMultiple,
+      windowVolume,
     };
   };
 
   const search = await client.request<SearchPools>(`/onchain/search/pools?query=${encodeURIComponent(address)}`);
   const pools = pickPools(search.value, address);
   if (pools.length === 0) return "no_pool";
-  // A claim is called false only if it fails on every liquid pool of the token (up to three):
-  // a brag can be measured on a pool that is not the deepest at the moment of the audit.
-  let m: Measured | AuditFailure = await measure(pools[0].network, pools[0].pool);
-  const falses = (x: Measured) => x.verdicts.filter((v) => v.verdict === "FALSE").length;
-  for (const alt of pools.slice(1, 3)) {
-    if (typeof m === "string" || falses(m) === 0) break;
-    const other = await measure(alt.network, alt.pool);
-    if (typeof other !== "string" && falses(other) < falses(m)) m = other;
+  // Pools are tried deepest first (up to four); a pool counts only if it traded in the window.
+  // Each claim is judged on its own: it holds if it holds on any pool that has data for it, it is
+  // false only if every pool with data says so, and it can't be checked if no pool has data.
+  const results: Measured[] = [];
+  let firstFailure: AuditFailure | null = null;
+  let checkedPools = 0;
+  for (const cand of pools.slice(0, 4)) {
+    if (results.length && !results[0].verdicts.some((v) => v.verdict === "FALSE")) break;
+    const r = await measure(cand.network, cand.pool);
+    checkedPools += 1;
+    if (typeof r === "string") {
+      firstFailure = firstFailure ?? r;
+      continue;
+    }
+    if (r.windowVolume < MIN_WINDOW_VOLUME_USD) {
+      firstFailure = firstFailure ?? "no_history";
+      continue;
+    }
+    results.push(r);
   }
-  if (typeof m === "string") return m;
-  const { network, pool, token, a, basis, verdicts, peakUsd, nowUsd, holdMultiple } = m;
-  const checkedPools = pools.slice(0, 3).length;
+  if (results.length === 0) return firstFailure ?? "no_history";
+  const byClaim = (i: number) =>
+    results.find((r) => r.verdicts[i].verdict === "TRUE") ?? results.find((r) => r.verdicts[i].verdict === "FALSE") ?? results[0];
+  const entryFrom = byClaim(0);
+  const peakFrom = byClaim(1);
+  const m = entryFrom;
+  const { network, pool, a, basis, nowUsd, holdMultiple } = m;
+  const verdicts: ClaimVerdict[] = [entryFrom.verdicts[0], peakFrom.verdicts[1]];
+  const peakUsd = peakFrom.peakUsd;
+  const usedPools = entryFrom === peakFrom ? [entryFrom] : [entryFrom, peakFrom];
 
   const inputPost = [
     `${call.url} `,
@@ -318,7 +344,7 @@ export async function auditCall(params: {
     `Original call, ${call.postedAt}:`,
     call.text,
   ].join("\n");
-  const sources = [search, ...m.sources];
+  const sources = [search, ...usedPools.flatMap((u) => u.sources)];
   const built = await buildSealedCore({
     id: params.makeId(),
     createdAt: new Date(params.nowMs).toISOString(),
@@ -328,7 +354,11 @@ export async function auditCall(params: {
       symbol: a.symbol || achievement.tokenName,
       name: a.name || achievement.tokenName,
       coingeckoCoinId: null,
-      resolutionNote: `${network} pool ${pool} (${pool === pools[0].pool ? "deepest" : "a liquid"} pool of ${checkedPools} checked, each with at least ${MIN_POOL_RESERVE_TEXT} in reserves); ${basis} history = price history x today's ${basis} / price`,
+      resolutionNote: `${
+        entryFrom === peakFrom
+          ? `${network} pool ${pool}`
+          : `entry on ${entryFrom.network} pool ${entryFrom.pool}, peak on ${peakFrom.network} pool ${peakFrom.pool}`
+      } (${checkedPools} pool${checkedPools === 1 ? "" : "s"} checked, deepest first; a pool counts only with at least ${MIN_WINDOW_VOLUME_TEXT} traded between the call and the brag, and a claim is false only if it fails on every pool that counts); ${basis} history = price history x today's ${basis} / price`,
     },
     verdicts,
     sources,
@@ -343,7 +373,7 @@ export async function auditCall(params: {
     entryLowUsd: m.entryLow,
     entryHighUsd: m.entryHigh,
     peakUsd,
-    peakAt: m.peakAt,
+    peakAt: peakFrom.peakAt,
     nowUsd,
     holdMultiple,
   };

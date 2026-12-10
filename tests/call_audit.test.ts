@@ -68,10 +68,10 @@ function candlesAround(entryLowUsd: number, entryHighUsd: number, peakUsd: numbe
   const s = 1e12;
   const callCandle = Math.floor(CALL_AT / 300) * 300;
   return [
-    [callCandle - 300, 0.6e6 / s, 0.65e6 / s, 0.55e6 / s, 0.6e6 / s, 1],
-    [callCandle, entryLowUsd / s, entryHighUsd / s, entryLowUsd / s, entryHighUsd / s, 1],
-    [callCandle + 3600, 2e6 / s, peakUsd / s, 1.9e6 / s, 2e6 / s, 1],
-    [callCandle + 7200, 1.5e6 / s, 1.6e6 / s, 1.2e6 / s, 1.3e6 / s, 1],
+    [callCandle - 300, 0.6e6 / s, 0.65e6 / s, 0.55e6 / s, 0.6e6 / s, 1000],
+    [callCandle, entryLowUsd / s, entryHighUsd / s, entryLowUsd / s, entryHighUsd / s, 1000],
+    [callCandle + 3600, 2e6 / s, peakUsd / s, 1.9e6 / s, 2e6 / s, 1000],
+    [callCandle + 7200, 1.5e6 / s, 1.6e6 / s, 1.2e6 / s, 1.3e6 / s, 1000],
   ];
 }
 
@@ -239,9 +239,9 @@ describe("call audit over a long span", () => {
       if (url.includes("/ohlcv/hour")) {
         // The hour holding the call swings 0.3M-3M; the hour holding the brag spikes to 5M after it.
         const list = [
-          [hourOf(callAt), 0.4e6 / s, 3e6 / s, 0.3e6 / s, 0.7e6 / s, 1],
-          [hourOf(callAt) + 7200, 1e6 / s, 1.2e6 / s, 0.9e6 / s, 1e6 / s, 1],
-          [hourOf(ACH_AT), 2e6 / s, 5e6 / s, 1.9e6 / s, 4e6 / s, 1],
+          [hourOf(callAt), 0.4e6 / s, 3e6 / s, 0.3e6 / s, 0.7e6 / s, 1000],
+          [hourOf(callAt) + 7200, 1e6 / s, 1.2e6 / s, 0.9e6 / s, 1e6 / s, 1000],
+          [hourOf(ACH_AT), 2e6 / s, 5e6 / s, 1.9e6 / s, 4e6 / s, 1000],
         ];
         return new Response(JSON.stringify({ data: { attributes: { ohlcv_list: list } } }), { status: 200 });
       }
@@ -420,17 +420,37 @@ describe("liquid pools only", () => {
     if (typeof r === "string") throw new Error(r);
     expect(r.verdicts.map((v) => v.verdict)).toEqual(["TRUE", "TRUE"]);
     expect(r.bundle.token.resolutionNote).toContain("0xmain");
-    expect(r.bundle.token.resolutionNote).toContain("2 checked");
+    expect(r.bundle.token.resolutionNote).toContain("2 pools checked");
   });
 
-  it("still says false when every liquid pool agrees, and skips tokens with only thin pools", async () => {
+  it("judges each claim on its own: a pool with no data at the call cannot erase a false entry", async () => {
+    // Deepest pool: traded at the call, entry far below its candle, peak short.
+    const deep = candlesAround(2_000_000, 2_100_000, 2_000_000);
+    // Second pool: opened after the call, so it has no entry data, but it reached the peak.
+    const late = candlesAround(705_900, 761_000, 3_230_000).slice(2);
+    const client = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: twoPoolFetch(deep, late, ["90000", "60000"]), maxRetries: 0 });
+    const ach = parseAchievement(ALM_TEXT, ALM_LINKS, achievementPost.url)!;
+    const r = await auditCall({ achievement: ach, achievementPost, call: callPost, client, nowMs: ACH_AT * 1000, makeId: () => "rcpt_each", store: new MemoryBundleStore() });
+    if (typeof r === "string") throw new Error(r);
+    expect(r.verdicts.map((v) => v.verdict)).toEqual(["FALSE", "TRUE"]);
+    expect(r.bundle.token.resolutionNote).toContain("entry on bsc pool 0xthin, peak on bsc pool 0xmain");
+  });
+
+  it("still says false when every traded pool agrees, and skips a pool with no volume in the window", async () => {
     const low = candlesAround(705_900, 761_000, 2_000_000);
     const client = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: twoPoolFetch(low, low, ["90000", "60000"]), maxRetries: 0 });
     const ach = parseAchievement(ALM_TEXT, ALM_LINKS, achievementPost.url)!;
     const r = await auditCall({ achievement: ach, achievementPost, call: callPost, client, nowMs: ACH_AT * 1000, makeId: () => "rcpt_f", store: new MemoryBundleStore() });
     if (typeof r === "string") throw new Error(r);
     expect(r.verdicts[1].verdict).toBe("FALSE");
-    const thin = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: twoPoolFetch(low, low, ["40", "4000"]), maxRetries: 0 });
-    expect(await auditCall({ achievement: ach, achievementPost, call: callPost, client: thin, nowMs: ACH_AT * 1000, makeId: () => "x", store: new MemoryBundleStore() })).toBe("no_pool");
+    // The deepest pool's candles carry no volume (as on 9 Dec): it is skipped, the traded pool decides.
+    const noVolume = low.map((c) => [...c.slice(0, 5), 0]);
+    const skip = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: twoPoolFetch(noVolume, candlesAround(705_900, 761_000, 3_230_000), ["90000", "60000"]), maxRetries: 0 });
+    const s2 = await auditCall({ achievement: ach, achievementPost, call: callPost, client: skip, nowMs: ACH_AT * 1000, makeId: () => "rcpt_s", store: new MemoryBundleStore() });
+    if (typeof s2 === "string") throw new Error(s2);
+    expect(s2.verdicts.map((v) => v.verdict)).toEqual(["TRUE", "TRUE"]);
+    expect(s2.bundle.token.resolutionNote).toContain("0xmain");
+    const none = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: twoPoolFetch(noVolume, noVolume, ["90000", "60000"]), maxRetries: 0 });
+    expect(await auditCall({ achievement: ach, achievementPost, call: callPost, client: none, nowMs: ACH_AT * 1000, makeId: () => "x", store: new MemoryBundleStore() })).toBe("no_history");
   });
 });

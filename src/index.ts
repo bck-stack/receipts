@@ -1,6 +1,9 @@
 import { parseChannelList, postVerdict, runChannelWatch } from "./watch/channelWatch.js";
 import { runCallWatch, runCallBackfill } from "./calls/watchCalls.js";
-import { appendCallRefs, buildScorecard, callRefOf, readCallRefs, readWatchIndex, watchSourceOf, WATCH_INDEX_KEY, type CallRef, type Scorecard } from "./watch/scorecard.js";
+import { appendCallRefs, appendWatchIndex, buildScorecard, callRefOf, readCallRefs, readWatchIndex, watchSourceOf, WATCH_INDEX_KEY, type CallRef, type Scorecard } from "./watch/scorecard.js";
+import { parseAchievement } from "./calls/achievement.js";
+import { auditCall } from "./calls/audit.js";
+import { fetchChannelPost } from "./watch/channelPage.js";
 import * as Sentry from "@sentry/cloudflare";
 import { buildEvidenceBundle, computeBundleSha256, type EvidenceBundle } from "./bundle/canonical.js";
 import { buildWeeklyReport } from "./bundle/report.js";
@@ -763,6 +766,44 @@ export function createAppHandler(deps: AppDependencies = {}) {
       }
       await env.RECEIPTS_KV.put(`correction:${id}`, text);
       return Response.json({ ok: true, id });
+    }
+
+    // Re-runs one call audit with the current rules. When the verdicts change, the new receipt is
+    // added to the report and the old one is withdrawn with a correction that links to it.
+    if (request.method === "POST" && url.pathname === "/api/cron/reaudit") {
+      const secret = (env.WATCH_CRON_SECRET || "").trim();
+      if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
+        return Response.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      const body = (await request.json().catch(() => ({}))) as { id?: string; reason?: string; apply?: boolean };
+      const old = /^rcpt_[a-f0-9]{10}$/.test(String(body.id || "")) ? await store.get(String(body.id)) : null;
+      const am = old?.inputPost.match(/Call audit of https:\/\/t\.me\/([A-Za-z0-9_]+)\/(\d+):/);
+      if (!env.RECEIPTS_KV || !old || !am) return Response.json({ error: "a known call-audit receipt id is required" }, { status: 400 });
+      const post = await fetchChannelPost(am[1], Number(am[2]), deps.fetchFn);
+      const ach = post ? parseAchievement(post.text, post.links, post.url) : null;
+      const cm = ach?.callUrl?.match(/t\.me\/([A-Za-z0-9_]+)\/(\d+)/);
+      const call = cm ? await fetchChannelPost(cm[1], Number(cm[2]), deps.fetchFn) : null;
+      if (!post || !ach || !call) return Response.json({ error: "the brag or the call post is no longer readable" }, { status: 409 });
+      const before = old.verdicts.map((v) => v.verdict);
+      const client = new CoinGeckoClient({ mode: resolveMode(env), apiKey: env.COINGECKO_API_KEY, fetchFn: deps.fetchFn });
+      const scratch = new MemoryBundleStore();
+      const dry = await auditCall({ achievement: ach, achievementPost: post, call, client, nowMs: Date.now(), makeId: makeBundleId, store: scratch, listed: false });
+      if (typeof dry === "string") return Response.json({ id: old.id, before, now: dry });
+      const after = dry.verdicts.map((v) => v.verdict);
+      const changed = before.join() !== after.join();
+      if (!changed || !body.apply) return Response.json({ id: old.id, before, after, changed, applied: false });
+      const sealed = await sealOnDevnet(dry.bundle, env, deps, "index.ts:seal-reaudit");
+      await store.put(sealed, { listed: false });
+      await appendWatchIndex(env.RECEIPTS_KV, sealed.id);
+      const ref = callRefOf(sealed);
+      if (ref) await appendCallRefs(env.RECEIPTS_KV, [ref]);
+      const day = new Date().toISOString().slice(0, 10);
+      const reason = String(body.reason || "").trim();
+      await env.RECEIPTS_KV.put(
+        `correction:${old.id}`,
+        `Withdrawn by us on ${day}. ${reason ? `${reason} ` : ""}Re-audited with the current rules: ${url.origin}/r/${sealed.id} (entry ${after[0]}, peak ${after[1]}).`,
+      );
+      return Response.json({ id: old.id, before, after, changed, applied: true, newId: sealed.id });
     }
 
     if (request.method === "POST" && url.pathname === "/api/cron/rebuild-recent") {
