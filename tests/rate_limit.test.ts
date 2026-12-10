@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createAppHandler, CHECK_RATE_LIMIT_MESSAGE, isOverCheckLimit } from "../src/index.js";
+import { createAppHandler, isOverCheckLimit } from "../src/index.js";
+import { CHECK_RATE_LIMIT_MESSAGE } from "../src/checkLimitMessage.js";
 
 function limiter(allow: boolean, keys: string[] = []) {
   return {

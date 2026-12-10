@@ -15,6 +15,7 @@ import { extractClaims } from "./claims/extractor.js";
 import { expandXPostLink, XPostUnavailableError } from "./claims/xpost.js";
 import { CoinGeckoClient, type X402PaymentHandler } from "./coingecko/client.js";
 import type { CoinGeckoMode } from "./coingecko/types.js";
+import { CHECK_RATE_LIMIT_MESSAGE } from "./checkLimitMessage.js";
 import { DailyAllowance } from "./solana/allowance.js";
 import { BudgetExceededError, X402BudgetTracker } from "./solana/budget.js";
 import { sealEvidenceBundleOnSolana, verifyMemoOnChain, type MemoCheckStatus } from "./solana/memo.js";
@@ -97,10 +98,6 @@ export interface Env {
   /** x402 facilitator URL (defaults to https://facilitator.payai.network). */
   X402_FACILITATOR_URL?: string;
 }
-
-/** Each check spends a model call and several CoinGecko requests, so one connection gets a few per minute. */
-export const CHECK_RATE_LIMIT_MESSAGE =
-  "Too many checks from this connection. Please wait a minute and try again.";
 
 export async function isOverCheckLimit(request: Request, env: Env): Promise<boolean> {
   if (!env.CHECK_LIMITER) return false;
