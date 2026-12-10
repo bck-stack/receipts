@@ -2,9 +2,9 @@
  * Call audit: checks a call achievement ("@caller made a x17 call: $9.3K ➡️ $160K") against the
  * token's price history on CoinGecko.
  *
- * - Entry: the market cap in the 5-minute candle (or hour, for long spans) that contains the
- *   caller's post. The claim holds if it falls inside that candle's low-high range, widened by
- *   ENTRY_TOLERANCE (a candle is coarse and bots may read market cap a little differently).
+ * - Entry: the market cap in the 1-minute candle that contains the caller's post (the 5-minute
+ *   candle when CoinGecko has no minute at the call). The claim holds if it falls inside that
+ *   candle's low-high range, widened by ENTRY_TOLERANCE (bots may read market cap a little differently).
  * - Peak: the highest market cap between the call and the achievement post. The claim holds if
  *   that peak reached the claimed value within PEAK_TOLERANCE.
  * - Now: today's market cap against the entry, so a reader sees what holding from the call
@@ -27,6 +27,7 @@ export const PEAK_TOLERANCE = 0.15;
 const MINUTE_SPAN_SECONDS = 80 * 3600;
 const HOUR_SPAN_SECONDS = 40 * 86400;
 const FINE_STEP = 300;
+const MINUTE_STEP = 60;
 const RESOLUTIONS = [
   { timeframe: "minute", aggregate: 5, step: 300, word: "5-minute candle" },
   { timeframe: "hour", aggregate: 1, step: 3600, word: "hour candle" },
@@ -209,6 +210,25 @@ export async function auditCall(params: {
     const atWord = fineAt || (step === FINE_STEP && at) ? "5-minute candle of the call" : finePrev ? "last trade before the call" : `${RESOLUTIONS.find((r) => r.step === step)!.word} of the call`;
     const atStep = fineAt || finePrev || step === FINE_STEP ? FINE_STEP : step;
 
+    // Inside the 5-minute candle of the call, the minute of the call itself is read: a launch
+    // candle can span several times its low (10 Dec: BITPE's 17:50 candle ran $81.2K–$389.9K, the
+    // minute of the call $179K–$286K), and a range that wide passes almost any claimed entry. A
+    // minute without trades counts as the last trade before the call in the same candle; with no
+    // trade before the call in it, the 5-minute candle stays.
+    let minuteFetch: FetchedEvidence<OhlcvResp> | null = null;
+    let minuteAt: Candle | undefined;
+    let minutePrev: Candle | undefined;
+    if (fineAt) {
+      minuteFetch = await client.request<OhlcvResp>(
+        `/onchain/networks/${network}/pools/${pool}/ohlcv/minute?aggregate=1&limit=${FINE_STEP / MINUTE_STEP}&before_timestamp=${callAt + MINUTE_STEP}&token=${address}`,
+      );
+      const minutes = [...(minuteFetch.value.data?.attributes?.ohlcv_list ?? [])].sort((x, y) => x[0] - y[0]);
+      minuteAt = minutes.find((c) => c[0] <= callAt && callAt < c[0] + MINUTE_STEP);
+      minutePrev = minuteAt ? undefined : [...minutes].reverse().find((c) => c[0] >= fineAt[0] && c[0] + MINUTE_STEP <= callAt);
+    }
+    const entryCandle = minuteAt ?? minutePrev ?? at;
+    const entryWord = minuteAt ? "1-minute candle of the call" : minutePrev ? "last trade before the call" : atWord;
+
     // An hour or day candle that holds the call or the brag also holds time outside the claim
     // (before the call, after the brag). Those edges are read in 5-minute candles instead.
     const edgeFetches: Array<FetchedEvidence<OhlcvResp>> = [];
@@ -240,13 +260,15 @@ export async function auditCall(params: {
 
     // No candle at the call: the token had no pool on CoinGecko yet (often still on a launchpad's
     // bonding curve), so the entry cannot be checked; the peak after the call still can.
-    const entry = at
-      ? finePrev && at === finePrev
-        ? { low: at[4] * supply, high: at[4] * supply, open: at[4] * supply }
-        : { low: at[3] * supply, high: at[2] * supply, open: at[1] * supply }
+    const lastTradeOnly = Boolean(minutePrev) || (!minuteAt && Boolean(finePrev) && at === finePrev);
+    const entry = at && entryCandle
+      ? lastTradeOnly
+        ? { low: entryCandle[4] * supply, high: entryCandle[4] * supply, open: entryCandle[4] * supply }
+        : { low: entryCandle[3] * supply, high: entryCandle[2] * supply, open: entryCandle[1] * supply }
       : null;
     const entryWhen = (sec: number) => (atStep >= 86400 ? utc(sec).slice(0, 10) : step >= 86400 || step === 3600 ? `${utc(sec).slice(0, 10)} ${hhmm(sec)}` : fineTime(sec, achievedAt));
-    const entryMeta = entryFetch ? { sourceUrl: entryFetch.url, fetchedAt: entryFetch.fetchedAt, evidenceSha256: entryFetch.sha256 } : null;
+    const entrySource = minuteFetch && (minuteAt || minutePrev) ? minuteFetch : entryFetch;
+    const entryMeta = entrySource ? { sourceUrl: entrySource.url, fetchedAt: entrySource.fetchedAt, evidenceSha256: entrySource.sha256 } : null;
     const holdMultiple = entry ? nowUsd / entry.open : null;
     const entryOk = entry
       ? achievement.entryUsd >= entry.low * (1 - ENTRY_TOLERANCE) && achievement.entryUsd <= entry.high * (1 + ENTRY_TOLERANCE)
@@ -274,7 +296,7 @@ export async function auditCall(params: {
         verdict: entry ? (entryOk ? "TRUE" : "FALSE") : "UNVERIFIABLE",
         claimedDisplay: usd(achievement.entryUsd),
         observedDisplay: entry
-          ? `${entry.low === entry.high ? usd(entry.low) : `${usd(entry.low)}–${usd(entry.high)}`} (${basis}, ${atWord}, ${entryWhen(at![0])})`
+          ? `${entry.low === entry.high ? usd(entry.low) : `${usd(entry.low)}–${usd(entry.high)}`} (${basis}, ${entryWord}, ${entryWhen(entryCandle![0])})`
           : `no pool traded yet at the call (first trades ${firstTrade})`,
         observedValue: entry ? Math.round(entry.open) : null,
         reason: entry
@@ -282,7 +304,7 @@ export async function auditCall(params: {
             ? `When ${achievement.caller} posted the call (${utc(callAt)}), the ${basis} was ${usd(entry.low)}–${usd(entry.high)}; the claimed entry fits.`
             : `When ${achievement.caller} posted the call (${utc(callAt)}), the ${basis} was ${usd(entry.low)}–${usd(entry.high)}, not ${usd(achievement.entryUsd)}.`
           : `The call was posted ${utc(callAt)}, before the first pool CoinGecko tracks for this token traded (first trades ${firstTrade}), so the entry cannot be checked.`,
-        ...(entry && entryMeta && at !== coarseAt ? entryMeta : ohlcvMeta),
+        ...(entry && entryMeta && (entrySource === minuteFetch || at !== coarseAt) ? entryMeta : ohlcvMeta),
         metrics,
       },
       {
@@ -306,7 +328,7 @@ export async function auditCall(params: {
       a,
       basis,
       verdicts,
-      sources: [token, ohlcv, ...(entryFetch ? [entryFetch] : []), ...edgeFetches] as FetchedEvidence<unknown>[],
+      sources: [token, ohlcv, ...(entryFetch ? [entryFetch] : []), ...(minuteFetch ? [minuteFetch] : []), ...edgeFetches] as FetchedEvidence<unknown>[],
       entryLow: entry ? entry.low : null,
       entryHigh: entry ? entry.high : null,
       peakUsd,

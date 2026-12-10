@@ -40,7 +40,7 @@ function post(over: Partial<ChannelPost>): ChannelPost {
 }
 
 /** CoinGecko answers for one BSC token: price 1e-6 now, supply 1e12 (market cap $1M now). */
-function fakeFetch(candles: number[][]): typeof fetch {
+function fakeFetch(candles: number[][], minutes: number[][] = []): typeof fetch {
   return (async (input: RequestInfo | URL) => {
     const url = String(input);
     let body: unknown;
@@ -52,6 +52,8 @@ function fakeFetch(candles: number[][]): typeof fetch {
           { id: "eth_0xother", attributes: { address: "0xother", name: "OTHER / WETH", reserve_in_usd: "9e9" }, relationships: { base_token: { data: { id: "eth_0xother" } } } },
         ],
       };
+    } else if (url.includes("/ohlcv/minute?aggregate=1&")) {
+      body = { data: { attributes: { ohlcv_list: minutes } } };
     } else if (url.includes("/ohlcv/")) {
       body = { data: { attributes: { ohlcv_list: candles } } };
     } else if (url.includes(`/tokens/${ADDR}`)) {
@@ -168,6 +170,33 @@ describe("call audit", () => {
     expect(sameDay.verdicts[0].observedDisplay).toContain("5-minute candle of the call, 07:05 UTC)");
   });
 
+  it("reads the entry in the minute of the call when CoinGecko has it (10 Dec: BITPE's launch candle ran $81K-$390K)", async () => {
+    const s = 1e12;
+    const minuteOfCall = Math.floor(CALL_AT / 60) * 60;
+    // The 5-minute candle of the call spans 300K-2.1M and would pass a 705K entry; the minute of the call is 1.5M-1.6M.
+    const wide = candlesAround(300_000, 2_100_000, 3_230_000);
+    const minutes = [[minuteOfCall - 60, 0.4e6 / s, 0.5e6 / s, 0.3e6 / s, 0.45e6 / s, 10], [minuteOfCall, 1.5e6 / s, 1.6e6 / s, 1.5e6 / s, 1.55e6 / s, 10]];
+    const client = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch(wide, minutes), maxRetries: 0 });
+    const ach = parseAchievement(ALM_TEXT, ALM_LINKS, achievementPost.url)!;
+    const r = await auditCall({ achievement: ach, achievementPost, call: callPost, client, nowMs: ACH_AT * 1000, makeId: () => "rcpt_m1", store: new MemoryBundleStore() });
+    if (typeof r === "string") throw new Error(r);
+    expect(r.verdicts[0].verdict).toBe("FALSE");
+    expect(r.verdicts[0].observedDisplay).toBe("$1.50M–$1.60M (market cap, 1-minute candle of the call, 07:07 UTC)");
+    expect(r.verdicts[0].sourceUrl).toContain("aggregate=1&");
+    expect(r.verdicts[0].metrics?.entryOpenUsd).toBe(1_500_000);
+    // Without a minute at the call, the last trade before it in the same 5-minute candle counts.
+    const prevOnly = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch(wide, minutes.slice(0, 1)), maxRetries: 0 });
+    const p = await auditCall({ achievement: ach, achievementPost, call: callPost, client: prevOnly, nowMs: ACH_AT * 1000, makeId: () => "rcpt_m2", store: new MemoryBundleStore() });
+    if (typeof p === "string") throw new Error(p);
+    expect(p.verdicts[0].observedDisplay).toBe("$450.0K (market cap, last trade before the call, 07:06 UTC)");
+    // No minute data at all: the 5-minute candle stays.
+    const none = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch(wide), maxRetries: 0 });
+    const n = await auditCall({ achievement: ach, achievementPost, call: callPost, client: none, nowMs: ACH_AT * 1000, makeId: () => "rcpt_m3", store: new MemoryBundleStore() });
+    if (typeof n === "string") throw new Error(n);
+    expect(n.verdicts[0].verdict).toBe("TRUE");
+    expect(n.verdicts[0].observedDisplay).toContain("5-minute candle of the call, 07:05 UTC");
+  });
+
   it("writes a multiple near zero with two significant digits, not x0.00 (10 Dec: $16.0K call, now $52)", () => {
     expect(formatMultiple(53 / 16_000)).toBe("0.0033");
     expect(formatMultiple(2.2296)).toBe("2.23");
@@ -269,6 +298,7 @@ describe("call audit over a long span", () => {
         ];
         return new Response(JSON.stringify({ data: { attributes: { ohlcv_list: list } } }), { status: 200 });
       }
+      if (url.includes("/ohlcv/minute?aggregate=1&")) return base(input); // no minute data: the 5-minute candle stays
       if (url.includes("/ohlcv/minute")) {
         const before = Number(new URL(url).searchParams.get("before_timestamp"));
         const five = (t: number) => Math.floor(t / 300) * 300;
@@ -297,7 +327,8 @@ describe("call audit over a long span", () => {
     // The 3M high of the call's hour came before the call and the 5M spike after the brag: neither counts.
     expect(r.verdicts[1].verdict).toBe("FALSE");
     expect(r.peakUsd).toBe(2_100_000);
-    expect(r.bundle.sources.filter((x) => x.url.includes("/ohlcv/minute")).length).toBe(3);
+    // Two 5-minute edges, the 5-minute entry candles and the 1-minute candles of the call (none here).
+    expect(r.bundle.sources.filter((x) => x.url.includes("/ohlcv/minute")).length).toBe(4);
   });
 });
 
@@ -308,6 +339,7 @@ describe("share card lines", () => {
     const fitted = fitCardLine(line, 880, 19);
     expect(fitted.length).toBeLessThanOrEqual(Math.floor(880 / (19 * 0.5)));
     expect(fitted).toBe("Claimed: $41.0K  ->  Actually: $45.8K–$46.6K (mcap, 5-min candle, 2026-05-27 08:35 UTC)");
+    expect(fitCardLine("Claimed: $41.0K  ->  Actually: $45.8K–$46.6K (market cap, 1-minute candle of the call, 2026-05-27 08:35 UTC)", 880, 19)).toBe("Claimed: $41.0K  ->  Actually: $45.8K–$46.6K (mcap, 1-min candle, 2026-05-27 08:35 UTC)");
     expect(fitCardLine("Claimed: $5  ->  Actually: $5", 880, 19)).toBe("Claimed: $5  ->  Actually: $5");
     expect(fitCardLine("x".repeat(200), 880, 19).endsWith("…")).toBe(true);
   });

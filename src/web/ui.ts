@@ -962,6 +962,7 @@ export function fitCardLine(text: string, maxPx: number, fontPx: number): string
   if (out.length <= max) return out;
   out = out
     .replace("5-minute candle of the call", "5-min candle")
+    .replace("1-minute candle of the call", "1-min candle")
     .replace("last trade before the call", "last trade before call")
     .replace(/ \(x(\d+(?:\.\d+)?) from the call\)/, " (x$1)")
     .replace("market cap, ", "mcap, ");
@@ -1519,7 +1520,7 @@ export function renderChannelsPage(card: {
           <tr><th>Caller</th><th>Calls audited</th><th>Entry held up</th><th>Peak held up</th><th>Claimed (median)</th><th>Holding from the call, now (median)</th><th>Holders now below entry</th></tr>
           ${callerRows || `<tr><td colspan="7">No call audits yet.</td></tr>`}
         </table></div>
-        <p class="sub" style="margin-top:10px;">Entry: the claimed market cap is inside the price range of the 5-minute candle that holds the call (25% margin). Peak: the highest market cap after the call reached the claim (15% margin). "Can't check" means no pool traded yet when the call went out; it never counts against the caller.</p>
+        <p class="sub" style="margin-top:10px;">Entry: the claimed market cap is inside the price range of the 1-minute candle that holds the call (25% margin; the 5-minute candle when no minute traded around the call). Peak: the highest market cap after the call reached the claim (15% margin). "Can't check" means no pool traded yet when the call went out; it never counts against the caller.</p>
       </section>`;
   const rows = card.channels
     .map(
