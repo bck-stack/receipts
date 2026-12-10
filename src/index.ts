@@ -758,14 +758,20 @@ export function createAppHandler(deps: AppDependencies = {}) {
       if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
         return Response.json({ error: "Unauthorized" }, { status: 401 });
       }
-      const body = (await request.json().catch(() => ({}))) as { id?: string; text?: string };
+      const body = (await request.json().catch(() => ({}))) as { id?: string; text?: string; announce?: string; cardId?: string };
       const id = String(body.id || "");
       const text = String(body.text || "").trim();
-      if (!env.RECEIPTS_KV || !/^rcpt_[a-f0-9]{10}$/.test(id) || text.length < 20 || !(await store.get(id))) {
+      const announce = String(body.announce || "").trim();
+      const cardId = /^rcpt_[a-f0-9]{10}$/.test(String(body.cardId || "")) ? String(body.cardId) : id;
+      if (!env.RECEIPTS_KV || !/^rcpt_[a-f0-9]{10}$/.test(id) || (text.length < 20 && !announce) || !(await store.get(id))) {
         return Response.json({ error: "a known receipt id and a correction text are required" }, { status: 400 });
       }
-      await env.RECEIPTS_KV.put(`correction:${id}`, text);
-      return Response.json({ ok: true, id });
+      if (text.length >= 20) await env.RECEIPTS_KV.put(`correction:${id}`, text);
+      // A verdict the group already saw is corrected in the group too.
+      const posted = announce
+        ? await postVerdict({ botToken: env.TELEGRAM_BOT_TOKEN, chatId: env.WATCH_CHAT_ID, fetchFn: deps.fetchFn }, announce, `${url.origin}/r/${cardId}/card.png`)
+        : false;
+      return Response.json({ ok: true, id, posted });
     }
 
     // Re-runs one call audit with the current rules. When the verdicts change, the new receipt is
