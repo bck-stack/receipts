@@ -943,9 +943,60 @@ const CLAIM_TYPE_NAMES: Record<string, string> = {
   call_peak_mcap: "Call peak",
 };
 
-/** The card's bundled Inter subset has no ≥ or ≤ glyphs; spell them out so the PNG shows no empty box. */
-function cardSafe(text: string): string {
-  return text.replace(/≥/g, ">=").replace(/≤/g, "<=");
+/**
+ * Code points the card's bundled Inter subset (src/assets/inter-400.ttf and inter-700.ttf,
+ * same cmap) can draw. tests/web.test.ts reads both fonts' cmap and checks this list.
+ */
+export const CARD_GLYPH_RANGES: ReadonlyArray<readonly [number, number]> = [
+  [32, 126], [160, 172], [174, 255], [305, 305], [338, 339], [699, 700], [710, 710], [730, 730],
+  [732, 732], [768, 769], [771, 772], [776, 777], [803, 803], [8194, 8194], [8201, 8201],
+  [8203, 8203], [8211, 8212], [8216, 8218], [8220, 8222], [8226, 8226], [8230, 8230],
+  [8242, 8243], [8249, 8250], [8260, 8260], [8364, 8364], [8482, 8482], [8593, 8593],
+  [8595, 8595], [8722, 8722],
+];
+
+function cardCanDraw(cp: number): boolean {
+  return CARD_GLYPH_RANGES.some(([lo, hi]) => cp >= lo && cp <= hi);
+}
+
+const CARD_SPELLED: Record<string, string> = { "≥": ">=", "≤": "<=", "→": "->", "←": "<-", "⇒": "=>" };
+
+/**
+ * Text the card font can draw. Anything else rendered as an empty box in the PNG: 11 Dec, the
+ * token パンチ ($PUNCH) showed "PUNCH (▯▯▯)". Known symbols are spelled out, accented Latin
+ * letters lose only the accent (ş -> s), other characters (CJK, emoji, Cyrillic...) are dropped,
+ * and brackets left empty go with them.
+ */
+export function cardSafe(text: string): string {
+  let out = "";
+  for (const ch of text) {
+    const spelled = CARD_SPELLED[ch];
+    if (spelled !== undefined) {
+      out += spelled;
+      continue;
+    }
+    if (cardCanDraw(ch.codePointAt(0)!)) {
+      out += ch;
+      continue;
+    }
+    const base = ch.normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+    if (base && [...base].every((c) => cardCanDraw(c.codePointAt(0)!))) out += base;
+  }
+  return out
+    .replace(/\(\s*\)|\[\s*\]/g, "")
+    .replace(/ {2,}$/g, "")
+    .trim();
+}
+
+/** "SYMBOL (Name)" as the card can draw it; a name or symbol with no drawable letters is left out. */
+export function cardTokenLabel(token: { symbol: string; name: string; address?: string }): string {
+  const sym = cardSafe(displaySymbol(token.symbol));
+  const name = cardSafe(token.name.trim());
+  const hasText = (t: string) => /[A-Za-z0-9]/.test(t);
+  const shortAddr = token.address ? `${token.address.slice(0, 4)}…${token.address.slice(-4)}` : "";
+  if (!hasText(sym)) return hasText(name) ? name : shortAddr || "TOKEN";
+  if (!hasText(name) || name.toLowerCase() === sym.toLowerCase()) return sym;
+  return `${sym} (${name})`;
 }
 
 /** Average Inter advance per character, in em, measured on the card's own lines (mixed digits and text). */
@@ -998,10 +1049,11 @@ export function renderHomeOgSvg(latest?: EvidenceBundle): string {
   const wrong = latest?.verdicts.find((v) => v.verdict === "FALSE");
   let example = "";
   if (latest && wrong) {
-    const snippet = wrong.claim.rawText.length > 44 ? `${wrong.claim.rawText.slice(0, 41)}...` : wrong.claim.rawText;
+    const raw = cardSafe(wrong.claim.rawText);
+    const snippet = raw.length > 44 ? `${raw.slice(0, 41)}...` : raw;
     example = `
     <rect x="64" y="300" width="1072" height="196" rx="16" fill="#ffffff" stroke="#ddd7ca" stroke-width="2" />
-    <text x="96" y="348" font-family="Inter, sans-serif" font-size="20" font-weight="700" fill="#525b68">$${escapeHtml(displaySymbol(latest.token.symbol))} · checked ${escapeHtml(formatUtcTime(latest.createdAt))}</text>
+    <text x="96" y="348" font-family="Inter, sans-serif" font-size="20" font-weight="700" fill="#525b68">$${escapeHtml(cardTokenLabel({ symbol: latest.token.symbol, name: latest.token.symbol, address: latest.token.address }))} · checked ${escapeHtml(formatUtcTime(latest.createdAt))}</text>
     <rect x="964" y="322" width="140" height="40" rx="20" fill="#b42318" />
     <text x="1034" y="349" text-anchor="middle" font-family="Inter, sans-serif" font-size="18" font-weight="700" fill="#ffffff">FALSE</text>
     <text x="96" y="400" font-family="Inter, sans-serif" font-size="30" font-weight="700" fill="#14181f">"${escapeHtml(snippet)}"</text>
@@ -1035,7 +1087,8 @@ export function renderOgSvg(bundle: EvidenceBundle): string {
             : v.verdict === "MISLEADING"
               ? "#8a5300"
               : "#3e4756";
-      const snippet = v.claim.rawText.length > 52 ? `${v.claim.rawText.slice(0, 49)}...` : v.claim.rawText;
+      const raw = cardSafe(v.claim.rawText);
+      const snippet = raw.length > 52 ? `${raw.slice(0, 49)}...` : raw;
       return `
         <rect x="64" y="${y}" width="1072" height="84" rx="10" fill="#ffffff" stroke="#ddd7ca" stroke-width="2" />
         <rect x="82" y="${y + 22}" width="132" height="36" rx="18" fill="${badgeBg}" />
@@ -1046,10 +1099,7 @@ export function renderOgSvg(bundle: EvidenceBundle): string {
     })
     .join("");
 
-  const tokenLabel =
-    bundle.token.name.trim().toLowerCase() === bundle.token.symbol.trim().toLowerCase()
-      ? displaySymbol(bundle.token.symbol)
-      : `${displaySymbol(bundle.token.symbol)} (${bundle.token.name})`;
+  const tokenLabel = cardTokenLabel(bundle.token);
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
     <rect width="1200" height="630" fill="#f7f5f0" />
