@@ -127,6 +127,18 @@ describe("call audit", () => {
     expect(await store.get("rcpt_t1")).not.toBeNull();
   });
 
+  it("says 'within' rather than 'reached' when a TRUE claim only fits the tolerance (11 Dec: OFFROUTER $1.58M vs $1.6M)", async () => {
+    const client = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch(candlesAround(720_000, 761_000, 3_000_000)), maxRetries: 0 });
+    const ach = parseAchievement(ALM_TEXT, ALM_LINKS, achievementPost.url)!;
+    const r = await auditCall({ achievement: ach, achievementPost, call: callPost, client, nowMs: ACH_AT * 1000, makeId: () => "rcpt_tw", store: new MemoryBundleStore() });
+    if (typeof r === "string") throw new Error(r);
+    expect(r.verdicts.map((v) => v.verdict)).toEqual(["TRUE", "TRUE"]);
+    expect(r.verdicts[0].reason).toContain("the claimed entry is within 25% of that range.");
+    expect(r.verdicts[1].reason).toContain("peaked at $3.00M");
+    expect(r.verdicts[1].reason).toContain("within 15% of the claimed $3.10M.");
+    expect(r.verdicts[1].reason).not.toContain("was reached");
+  });
+
   it("is FALSE when the claimed entry is far below the call candle (the call came after the pump)", async () => {
     const client = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch(candlesAround(2_000_000, 2_100_000, 3_230_000)), maxRetries: 0 });
     const ach = parseAchievement(ALM_TEXT, ALM_LINKS, achievementPost.url)!;

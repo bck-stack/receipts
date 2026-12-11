@@ -301,7 +301,11 @@ export async function auditCall(params: {
         observedValue: entry ? Math.round(entry.open) : null,
         reason: entry
           ? entryOk
-            ? `When ${achievement.caller} posted the call (${utc(callAt)}), the ${basis} was ${usd(entry.low)}–${usd(entry.high)}; the claimed entry fits.`
+            ? `When ${achievement.caller} posted the call (${utc(callAt)}), the ${basis} was ${usd(entry.low)}–${usd(entry.high)}; ${
+                achievement.entryUsd >= entry.low && achievement.entryUsd <= entry.high
+                  ? "the claimed entry fits"
+                  : `the claimed entry is within ${Math.round(ENTRY_TOLERANCE * 100)}% of that range`
+              }.`
             : `When ${achievement.caller} posted the call (${utc(callAt)}), the ${basis} was ${usd(entry.low)}–${usd(entry.high)}, not ${usd(achievement.entryUsd)}.`
           : `The call was posted ${utc(callAt)}, before the first pool CoinGecko tracks for this token traded (first trades ${firstTrade}), so the entry cannot be checked.`,
         ...(entry && entryMeta && (entrySource === minuteFetch || at !== coarseAt) ? entryMeta : ohlcvMeta),
@@ -315,7 +319,10 @@ export async function auditCall(params: {
         observedValue: Math.round(peakUsd),
         reason:
           (peakOk
-            ? `After the call the ${basis} peaked at ${usd(peakUsd)} (${utc(peakCandle[0])}), so ${usd(achievement.peakUsd)} was reached.`
+            ? // 11 Dec (OFFROUTER): a $1.58M peak against a claimed $1.6M read "so $1.60M was reached".
+              peakUsd >= achievement.peakUsd
+              ? `After the call the ${basis} peaked at ${usd(peakUsd)} (${utc(peakCandle[0])}), so ${usd(achievement.peakUsd)} was reached.`
+              : `After the call the ${basis} peaked at ${usd(peakUsd)} (${utc(peakCandle[0])}), within ${Math.round(PEAK_TOLERANCE * 100)}% of the claimed ${usd(achievement.peakUsd)}.`
             : `After the call the ${basis} peaked at ${usd(peakUsd)} (${utc(peakCandle[0])}), short of ${usd(achievement.peakUsd)}.`) + holdText,
         ...ohlcvMeta,
         metrics,
