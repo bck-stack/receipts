@@ -221,13 +221,21 @@ export function checkSingleClaim(
         };
       }
       const ok = compareNumeric(claim.value, obs, claim.comparator, CHECKER_TOLERANCES.numericRelative);
+      // 12 Dec: SolTrending's "Market Cap" for MPLX ($44.95M) and DOOD ($11.45M) was the FDV
+      // ($44.98M, $11.50M), not the market cap ($21.17M, $8.97M). Still false as labelled, but the
+      // receipt says which figure the post used.
+      const fdv = Number(attrs.fdv_usd ?? topPool?.attributes.fdv_usd);
+      const fdvLabelled =
+        !ok && claim.comparator === "eq" && Number.isFinite(fdv) && fdv > 0 && compareNumeric(claim.value, fdv, "eq", CHECKER_TOLERANCES.numericRelative);
       return {
         claim,
         verdict: ok ? "TRUE" : "FALSE",
         claimedDisplay: withComparator(claim.comparator, formatUsd(claim.value)),
-        observedDisplay: formatUsd(obs),
+        observedDisplay: fdvLabelled ? `${formatUsd(obs)} (the posted figure is the FDV, ${formatUsd(fdv)})` : formatUsd(obs),
         observedValue: obs,
-        reason: numericReason("Market cap now", obs, claim.value, claim.comparator, ok, formatUsd),
+        reason:
+          numericReason("Market cap now", obs, claim.value, claim.comparator, ok, formatUsd) +
+          (fdvLabelled ? ` The posted figure matches the FDV (${formatUsd(fdv)}), which also counts tokens not yet in circulation.` : ""),
         ...baseMeta,
       };
     }

@@ -158,6 +158,19 @@ describe("All 17 claim type reasons, comparators, periods, and LLM direction gua
     expect(lteFail.reason).toBe("Market cap now is $180.00M, above the claimed $100.00M.");
   });
 
+  it("2b. market_cap — a posted FDV labelled as market cap stays FALSE and says so", () => {
+    // 12 Dec SolTrending MPLX: "Market Cap $44,946,162" against FDV $44.98M, market cap $21.17M.
+    const asFdv = checkSingleClaim(claim({ type: "market_cap", value: 501e6, comparator: "eq" }), snap, NOW_MS);
+    expect(asFdv.verdict).toBe("FALSE");
+    expect(asFdv.observedDisplay).toBe("$180.00M (the posted figure is the FDV, $500.00M)");
+    expect(asFdv.reason).toBe(
+      "Market cap now is $180.00M, more than 10% below the claimed $501.00M. The posted figure matches the FDV ($500.00M), which also counts tokens not yet in circulation."
+    );
+    const neither = checkSingleClaim(claim({ type: "market_cap", value: 300e6, comparator: "eq" }), snap, NOW_MS);
+    expect(neither.verdict).toBe("FALSE");
+    expect(neither.observedDisplay).toBe("$180.00M");
+  });
+
   it("3. fdv — TRUE/FALSE across comparators", () => {
     const eqOk = checkSingleClaim(claim({ type: "fdv", value: 500e6, comparator: "eq" }), snap, NOW_MS);
     expect(eqOk.verdict).toBe("TRUE");
