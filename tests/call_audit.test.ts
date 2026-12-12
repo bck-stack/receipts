@@ -40,7 +40,7 @@ function post(over: Partial<ChannelPost>): ChannelPost {
 }
 
 /** CoinGecko answers for one BSC token: price 1e-6 now, supply 1e12 (market cap $1M now). */
-function fakeFetch(candles: number[][], minutes: number[][] = []): typeof fetch {
+function fakeFetch(candles: number[][], minutes: number[][] = [], marketCapUsd = "1000000"): typeof fetch {
   return (async (input: RequestInfo | URL) => {
     const url = String(input);
     let body: unknown;
@@ -57,7 +57,7 @@ function fakeFetch(candles: number[][], minutes: number[][] = []): typeof fetch 
     } else if (url.includes("/ohlcv/")) {
       body = { data: { attributes: { ohlcv_list: candles } } };
     } else if (url.includes(`/tokens/${ADDR}`)) {
-      body = { data: { attributes: { symbol: "ALM", name: "Asian Lives Matter", price_usd: "0.000001", fdv_usd: "1000000", market_cap_usd: "1000000" } } };
+      body = { data: { attributes: { symbol: "ALM", name: "Asian Lives Matter", price_usd: "0.000001", fdv_usd: "1000000", market_cap_usd: marketCapUsd } } };
     } else {
       return new Response("not found", { status: 404 });
     }
@@ -137,6 +137,31 @@ describe("call audit", () => {
     expect(r.verdicts[1].reason).toContain("peaked at $3.00M");
     expect(r.verdicts[1].reason).toContain("within 15% of the claimed $3.10M.");
     expect(r.verdicts[1].reason).not.toContain("was reached");
+  });
+
+  it("judges an unlabelled brag on the FDV when it fails on the market cap (12 Dec: NOTUS, FDV 1.355 x market cap)", async () => {
+    // Candles are in FDV units here (supply 1e12); the market cap is 1.355 times lower.
+    const client = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch(candlesAround(705_900, 761_000, 3_230_000), [], "738007"), maxRetries: 0 });
+    const ach = parseAchievement(ALM_TEXT, ALM_LINKS, achievementPost.url)!;
+    const r = await auditCall({ achievement: ach, achievementPost, call: callPost, client, nowMs: ACH_AT * 1000, makeId: () => "rcpt_fdv", store: new MemoryBundleStore() });
+    if (typeof r === "string") throw new Error(r);
+    expect(r.verdicts.map((v) => v.verdict)).toEqual(["TRUE", "TRUE"]);
+    expect(r.verdicts[0].observedDisplay).toContain("(FDV,");
+    expect(r.verdicts[0].reason).toContain("the FDV was $705.9K–$761.0K");
+    expect(r.verdicts[0].reason).toContain("On market cap it was $521.0K–$561.6K: the brag uses the FDV.");
+    expect(r.verdicts[1].reason).toContain("the FDV peaked at $3.23M");
+    expect(r.verdicts[1].reason).toContain("On market cap the peak was $2.38M: the brag uses the FDV.");
+    expect(r.bundle.token.resolutionNote).toContain("also judged on the FDV");
+  });
+
+  it("stays FALSE when the brag fails on the FDV too", async () => {
+    const client = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch(candlesAround(2_000_000, 2_100_000, 3_230_000), [], "738007"), maxRetries: 0 });
+    const ach = parseAchievement(ALM_TEXT, ALM_LINKS, achievementPost.url)!;
+    const r = await auditCall({ achievement: ach, achievementPost, call: callPost, client, nowMs: ACH_AT * 1000, makeId: () => "rcpt_fdv2", store: new MemoryBundleStore() });
+    if (typeof r === "string") throw new Error(r);
+    expect(r.verdicts[0].verdict).toBe("FALSE");
+    expect(r.verdicts[0].reason).toContain("the market cap was");
+    expect(r.verdicts[0].reason).not.toContain("uses the FDV");
   });
 
   it("is FALSE when the claimed entry is far below the call candle (the call came after the pump)", async () => {

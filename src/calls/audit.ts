@@ -161,6 +161,8 @@ export async function auditCall(params: {
     token: FetchedEvidence<TokenResp>;
     a: TokenResp["data"]["attributes"];
     basis: "market cap" | "FDV";
+    /** A claim failed on the market cap and held on the FDV. */
+    fdvUsed: boolean;
     verdicts: ClaimVerdict[];
     sources: FetchedEvidence<unknown>[];
     entryLow: number | null;
@@ -178,9 +180,9 @@ export async function auditCall(params: {
     const mcap = Number(a.market_cap_usd || 0);
     const fdv = Number(a.fdv_usd || 0);
     const basis: "market cap" | "FDV" = mcap > 0 ? "market cap" : "FDV";
-    const nowUsd = mcap > 0 ? mcap : fdv;
-    if (!(price > 0) || !(nowUsd > 0)) return "no_price";
-    const supply = nowUsd / price;
+    const nowRef = mcap > 0 ? mcap : fdv;
+    if (!(price > 0) || !(nowRef > 0)) return "no_price";
+    const supply = nowRef / price;
 
     const span = achievedAt - callAt;
     const res = span <= MINUTE_SPAN_SECONDS ? RESOLUTIONS[0] : span <= HOUR_SPAN_SECONDS ? RESOLUTIONS[1] : RESOLUTIONS[2];
@@ -252,88 +254,112 @@ export async function auditCall(params: {
     const peakPick = peakSeries.reduce((m, x) => (x.c[2] > m.c[2] ? x : m));
     const peakCandle = peakPick.c;
     const when = (sec: number) => (peakPick.fine ? (step === FINE_STEP ? fineTime(sec, achievedAt) : `${utc(sec).slice(0, 10)} ${hhmm(sec)}`) : step >= 86400 ? utc(sec).slice(0, 10) : `${utc(sec).slice(0, 10)} ${hhmm(sec)}`);
-    const peakUsd = peakCandle[2] * supply;
-    const peakOk = peakUsd >= achievement.peakUsd * (1 - PEAK_TOLERANCE);
-    const ohlcvMeta = { sourceUrl: ohlcv.url, fetchedAt: ohlcv.fetchedAt, evidenceSha256: ohlcv.sha256 };
-    // Written like the other times in the caption: "05:15 UTC" on the brag's day, the date as well otherwise.
-    const firstTrade = step >= 86400 ? `on ${utc(candles[0][0]).slice(0, 10)}` : step === FINE_STEP ? fineTime(candles[0][0], achievedAt) : `${utc(candles[0][0]).slice(0, 10)} ${hhmm(candles[0][0])}`;
+    // Trackers rarely say which figure they read. 12 Dec (NOTUS): "$212K ➡️ $681K" matched the FDV
+    // ($156.5K at the call, $502.6K peak) while the market cap was 1.355 times lower, so both
+    // claims read as false. A claim the post does not label is judged on the market cap and, where
+    // that fails and the FDV is higher, on the FDV as well; the receipt says which one it used.
+    const judge = (basis: "market cap" | "FDV", supply: number) => {
+      const nowUsd = supply * price;
+      const peakUsd = peakCandle[2] * supply;
+      const peakOk = peakUsd >= achievement.peakUsd * (1 - PEAK_TOLERANCE);
+      const ohlcvMeta = { sourceUrl: ohlcv.url, fetchedAt: ohlcv.fetchedAt, evidenceSha256: ohlcv.sha256 };
+      // Written like the other times in the caption: "05:15 UTC" on the brag's day, the date as well otherwise.
+      const firstTrade = step >= 86400 ? `on ${utc(candles[0][0]).slice(0, 10)}` : step === FINE_STEP ? fineTime(candles[0][0], achievedAt) : `${utc(candles[0][0]).slice(0, 10)} ${hhmm(candles[0][0])}`;
 
-    // No candle at the call: the token had no pool on CoinGecko yet (often still on a launchpad's
-    // bonding curve), so the entry cannot be checked; the peak after the call still can.
-    const lastTradeOnly = Boolean(minutePrev) || (!minuteAt && Boolean(finePrev) && at === finePrev);
-    const entry = at && entryCandle
-      ? lastTradeOnly
-        ? { low: entryCandle[4] * supply, high: entryCandle[4] * supply, open: entryCandle[4] * supply }
-        : { low: entryCandle[3] * supply, high: entryCandle[2] * supply, open: entryCandle[1] * supply }
-      : null;
-    const entryWhen = (sec: number) => (atStep >= 86400 ? utc(sec).slice(0, 10) : step >= 86400 || step === 3600 ? `${utc(sec).slice(0, 10)} ${hhmm(sec)}` : fineTime(sec, achievedAt));
-    const entrySource = minuteFetch && (minuteAt || minutePrev) ? minuteFetch : entryFetch;
-    const entryMeta = entrySource ? { sourceUrl: entrySource.url, fetchedAt: entrySource.fetchedAt, evidenceSha256: entrySource.sha256 } : null;
-    const holdMultiple = entry ? nowUsd / entry.open : null;
-    const entryOk = entry
-      ? achievement.entryUsd >= entry.low * (1 - ENTRY_TOLERANCE) && achievement.entryUsd <= entry.high * (1 + ENTRY_TOLERANCE)
-      : null;
-    const metrics: Record<string, number> = {
-      peakUsd: Math.round(peakUsd),
-      nowUsd: Math.round(nowUsd),
-      claimedMultiple: achievement.multiple,
-      callAt,
-      achievedAt,
-      ...(entry
-        ? {
-            entryLowUsd: Math.round(entry.low),
-            entryHighUsd: Math.round(entry.high),
-            entryOpenUsd: Math.round(entry.open),
-            peakMultiple: Number((peakUsd / entry.open).toFixed(2)),
-            holdMultiple: Number(formatMultiple(holdMultiple as number)),
-          }
-        : {}),
+      // No candle at the call: the token had no pool on CoinGecko yet (often still on a launchpad's
+      // bonding curve), so the entry cannot be checked; the peak after the call still can.
+      const lastTradeOnly = Boolean(minutePrev) || (!minuteAt && Boolean(finePrev) && at === finePrev);
+      const entry = at && entryCandle
+        ? lastTradeOnly
+          ? { low: entryCandle[4] * supply, high: entryCandle[4] * supply, open: entryCandle[4] * supply }
+          : { low: entryCandle[3] * supply, high: entryCandle[2] * supply, open: entryCandle[1] * supply }
+        : null;
+      const entryWhen = (sec: number) => (atStep >= 86400 ? utc(sec).slice(0, 10) : step >= 86400 || step === 3600 ? `${utc(sec).slice(0, 10)} ${hhmm(sec)}` : fineTime(sec, achievedAt));
+      const entrySource = minuteFetch && (minuteAt || minutePrev) ? minuteFetch : entryFetch;
+      const entryMeta = entrySource ? { sourceUrl: entrySource.url, fetchedAt: entrySource.fetchedAt, evidenceSha256: entrySource.sha256 } : null;
+      const holdMultiple = entry ? nowUsd / entry.open : null;
+      const entryOk = entry
+        ? achievement.entryUsd >= entry.low * (1 - ENTRY_TOLERANCE) && achievement.entryUsd <= entry.high * (1 + ENTRY_TOLERANCE)
+        : null;
+      const metrics: Record<string, number> = {
+        peakUsd: Math.round(peakUsd),
+        nowUsd: Math.round(nowUsd),
+        claimedMultiple: achievement.multiple,
+        callAt,
+        achievedAt,
+        ...(entry
+          ? {
+              entryLowUsd: Math.round(entry.low),
+              entryHighUsd: Math.round(entry.high),
+              entryOpenUsd: Math.round(entry.open),
+              peakMultiple: Number((peakUsd / entry.open).toFixed(2)),
+              holdMultiple: Number(formatMultiple(holdMultiple as number)),
+            }
+          : {}),
+      };
+      const holdText = holdMultiple !== null ? ` Holding from the call to now gives x${formatMultiple(holdMultiple)} (${usd(nowUsd)}).` : ` Now ${usd(nowUsd)}.`;
+      const verdicts: ClaimVerdict[] = [
+        {
+          claim: { type: "call_entry_mcap", rawText: `Called at ${usd(achievement.entryUsd)}`, value: achievement.entryUsd, unit: "usd", comparator: "eq" },
+          verdict: entry ? (entryOk ? "TRUE" : "FALSE") : "UNVERIFIABLE",
+          claimedDisplay: usd(achievement.entryUsd),
+          observedDisplay: entry
+            ? `${entry.low === entry.high ? usd(entry.low) : `${usd(entry.low)}–${usd(entry.high)}`} (${basis}, ${entryWord}, ${entryWhen(entryCandle![0])})`
+            : `no pool traded yet at the call (first trades ${firstTrade})`,
+          observedValue: entry ? Math.round(entry.open) : null,
+          reason: entry
+            ? entryOk
+              ? `When ${achievement.caller} posted the call (${utc(callAt)}), the ${basis} was ${usd(entry.low)}–${usd(entry.high)}; ${
+                  achievement.entryUsd >= entry.low && achievement.entryUsd <= entry.high
+                    ? "the claimed entry fits"
+                    : `the claimed entry is within ${Math.round(ENTRY_TOLERANCE * 100)}% of that range`
+                }.`
+              : `When ${achievement.caller} posted the call (${utc(callAt)}), the ${basis} was ${usd(entry.low)}–${usd(entry.high)}, not ${usd(achievement.entryUsd)}.`
+            : `The call was posted ${utc(callAt)}, before the first pool CoinGecko tracks for this token traded (first trades ${firstTrade}), so the entry cannot be checked.`,
+          ...(entry && entryMeta && (entrySource === minuteFetch || at !== coarseAt) ? entryMeta : ohlcvMeta),
+          metrics,
+        },
+        {
+          claim: { type: "call_peak_mcap", rawText: `Reached ${usd(achievement.peakUsd)} (x${achievement.multiple})`, value: achievement.peakUsd, unit: "usd", comparator: "gte" },
+          verdict: peakOk ? "TRUE" : "FALSE",
+          claimedDisplay: usd(achievement.peakUsd),
+          observedDisplay: `peak ${usd(peakUsd)} (${when(peakCandle[0])}); now ${usd(nowUsd)}${holdMultiple !== null ? ` (x${formatMultiple(holdMultiple)} from the call)` : ""}`,
+          observedValue: Math.round(peakUsd),
+          reason:
+            (peakOk
+              ? // 11 Dec (OFFROUTER): a $1.58M peak against a claimed $1.6M read "so $1.60M was reached".
+                peakUsd >= achievement.peakUsd
+                ? `After the call the ${basis} peaked at ${usd(peakUsd)} (${utc(peakCandle[0])}), so ${usd(achievement.peakUsd)} was reached.`
+                : `After the call the ${basis} peaked at ${usd(peakUsd)} (${utc(peakCandle[0])}), within ${Math.round(PEAK_TOLERANCE * 100)}% of the claimed ${usd(achievement.peakUsd)}.`
+              : `After the call the ${basis} peaked at ${usd(peakUsd)} (${utc(peakCandle[0])}), short of ${usd(achievement.peakUsd)}.`) + holdText,
+          ...ohlcvMeta,
+          metrics,
+        },
+      ];
+      return { verdicts, entry, peakUsd, nowUsd, holdMultiple };
     };
-    const holdText = holdMultiple !== null ? ` Holding from the call to now gives x${formatMultiple(holdMultiple)} (${usd(nowUsd)}).` : ` Now ${usd(nowUsd)}.`;
-    const verdicts: ClaimVerdict[] = [
-      {
-        claim: { type: "call_entry_mcap", rawText: `Called at ${usd(achievement.entryUsd)}`, value: achievement.entryUsd, unit: "usd", comparator: "eq" },
-        verdict: entry ? (entryOk ? "TRUE" : "FALSE") : "UNVERIFIABLE",
-        claimedDisplay: usd(achievement.entryUsd),
-        observedDisplay: entry
-          ? `${entry.low === entry.high ? usd(entry.low) : `${usd(entry.low)}–${usd(entry.high)}`} (${basis}, ${entryWord}, ${entryWhen(entryCandle![0])})`
-          : `no pool traded yet at the call (first trades ${firstTrade})`,
-        observedValue: entry ? Math.round(entry.open) : null,
-        reason: entry
-          ? entryOk
-            ? `When ${achievement.caller} posted the call (${utc(callAt)}), the ${basis} was ${usd(entry.low)}–${usd(entry.high)}; ${
-                achievement.entryUsd >= entry.low && achievement.entryUsd <= entry.high
-                  ? "the claimed entry fits"
-                  : `the claimed entry is within ${Math.round(ENTRY_TOLERANCE * 100)}% of that range`
-              }.`
-            : `When ${achievement.caller} posted the call (${utc(callAt)}), the ${basis} was ${usd(entry.low)}–${usd(entry.high)}, not ${usd(achievement.entryUsd)}.`
-          : `The call was posted ${utc(callAt)}, before the first pool CoinGecko tracks for this token traded (first trades ${firstTrade}), so the entry cannot be checked.`,
-        ...(entry && entryMeta && (entrySource === minuteFetch || at !== coarseAt) ? entryMeta : ohlcvMeta),
-        metrics,
-      },
-      {
-        claim: { type: "call_peak_mcap", rawText: `Reached ${usd(achievement.peakUsd)} (x${achievement.multiple})`, value: achievement.peakUsd, unit: "usd", comparator: "gte" },
-        verdict: peakOk ? "TRUE" : "FALSE",
-        claimedDisplay: usd(achievement.peakUsd),
-        observedDisplay: `peak ${usd(peakUsd)} (${when(peakCandle[0])}); now ${usd(nowUsd)}${holdMultiple !== null ? ` (x${formatMultiple(holdMultiple)} from the call)` : ""}`,
-        observedValue: Math.round(peakUsd),
-        reason:
-          (peakOk
-            ? // 11 Dec (OFFROUTER): a $1.58M peak against a claimed $1.6M read "so $1.60M was reached".
-              peakUsd >= achievement.peakUsd
-              ? `After the call the ${basis} peaked at ${usd(peakUsd)} (${utc(peakCandle[0])}), so ${usd(achievement.peakUsd)} was reached.`
-              : `After the call the ${basis} peaked at ${usd(peakUsd)} (${utc(peakCandle[0])}), within ${Math.round(PEAK_TOLERANCE * 100)}% of the claimed ${usd(achievement.peakUsd)}.`
-            : `After the call the ${basis} peaked at ${usd(peakUsd)} (${utc(peakCandle[0])}), short of ${usd(achievement.peakUsd)}.`) + holdText,
-        ...ohlcvMeta,
-        metrics,
-      },
-    ];
+    const primary = judge(basis, supply);
+    const fdvSupply = basis === "market cap" && fdv > mcap * 1.01 ? fdv / price : null;
+    const alt = fdvSupply !== null && primary.verdicts.some((v) => v.verdict === "FALSE") ? judge("FDV", fdvSupply) : null;
+    let fdvUsed = false;
+    const verdicts = primary.verdicts.map((v, i) => {
+      const w = alt?.verdicts[i];
+      if (v.verdict !== "FALSE" || !w || w.verdict !== "TRUE") return v;
+      fdvUsed = true;
+      const onMcap =
+        i === 0 && primary.entry
+          ? `On market cap it was ${usd(primary.entry.low)}–${usd(primary.entry.high)}`
+          : `On market cap the peak was ${usd(primary.peakUsd)}`;
+      return { ...w, reason: `${w.reason} ${onMcap}: the brag uses the FDV.` };
+    });
+    const { entry, peakUsd, nowUsd, holdMultiple } = primary;
     return {
       network,
       pool,
       token,
       a,
       basis,
+      fdvUsed,
       verdicts,
       sources: [token, ohlcv, ...(entryFetch ? [entryFetch] : []), ...(minuteFetch ? [minuteFetch] : []), ...edgeFetches] as FetchedEvidence<unknown>[],
       entryLow: entry ? entry.low : null,
@@ -403,7 +429,9 @@ export async function auditCall(params: {
         entryFrom === peakFrom
           ? `${network} pool ${pool}`
           : `entry on ${entryFrom.network} pool ${entryFrom.pool}, peak on ${peakFrom.network} pool ${peakFrom.pool}`
-      } (${checkedPools} pool${checkedPools === 1 ? "" : "s"} checked, deepest first; a pool counts only with at least ${MIN_WINDOW_VOLUME_TEXT} traded between the call and the brag, and a claim is false only if it fails on every pool that counts); ${basis} history = price history x today's ${basis} / price`,
+      } (${checkedPools} pool${checkedPools === 1 ? "" : "s"} checked, deepest first; a pool counts only with at least ${MIN_WINDOW_VOLUME_TEXT} traded between the call and the brag, and a claim is false only if it fails on every pool that counts); ${basis} history = price history x today's ${basis} / price${
+        entryFrom.fdvUsed || peakFrom.fdvUsed ? "; a claim that fails on the market cap is also judged on the FDV (same history x today's FDV / market cap)" : ""
+      }`,
     },
     verdicts,
     sources,
