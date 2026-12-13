@@ -655,3 +655,25 @@ describe("liquid pools only", () => {
     expect(await auditCall({ achievement: ach, achievementPost, call: callPost, client: none, nowMs: ACH_AT * 1000, makeId: () => "x", store: new MemoryBundleStore() })).toBe("no_history");
   });
 });
+
+describe("channels network share", () => {
+  const caller = (networks?: string[]) => ({
+    caller: "c1", audits: 2, entryHeld: 1, entrySettled: 2, peakHeld: 2, peakSettled: 2,
+    medianClaimedMultiple: 3, medianHoldMultiple: 0.5, holdersDown: 1, networks,
+    solana: networks?.includes("solana") ? { audits: 1, entryHeld: 1, entrySettled: 1, peakHeld: 1, peakSettled: 1, medianClaimedMultiple: 3, medianHoldMultiple: 0.5, holdersDown: 1 } : undefined,
+    receipts: [],
+  });
+  const base = { generatedAt: "", since: null, totalChecks: 0, channels: [], withdrawn: [], copyGroups: [], totalAudits: 2 };
+  it("hides the Solana share and filter while some audits have no network yet", () => {
+    const page = renderChannelsPage({ ...base, callers: [caller(undefined)] } as never);
+    expect(page).not.toContain("audits are Solana tokens");
+    expect(page).not.toContain("Solana only");
+    const partial = renderChannelsPage({ ...base, callers: [caller(["solana", "unknown"])], callSummary: { solanaAudits: 1 } } as never);
+    expect(partial).not.toContain("audits are Solana tokens");
+  });
+  it("shows them once every audit has a network", () => {
+    const page = renderChannelsPage({ ...base, callers: [caller(["solana", "bsc"])], callSummary: { solanaAudits: 1 } } as never);
+    expect(page).toContain("1 of 2 audits are Solana tokens");
+    expect(page).toContain("Solana only");
+  });
+});

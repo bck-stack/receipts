@@ -34,7 +34,7 @@ Token posts on X and Telegram are full of numbers nobody checks: "liquidity $5M"
   Expected output summary:
   ```text
    Test Files  30 passed (30)
-        Tests  258 passed (258)
+        Tests  260 passed (260)
   ```
 - **Run live with CoinGecko & OpenRouter keys:**
   ```bash

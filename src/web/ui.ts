@@ -1594,8 +1594,8 @@ export function renderChannelsPage(card: {
   const frac = (a: number, b: number) => (b ? `${a}/${b}` : "–");
   const mark = (v: string) => (v === "TRUE" ? "held up" : v === "FALSE" ? "did not hold" : "can't check");
   const netBadges = (nets: string[] | undefined) => {
-    const list = nets && nets.length ? nets : ["unknown"];
-    return list
+    if (!nets || !nets.length) return "";
+    return nets
       .slice(0, 3)
       .map((net) => `<span class="net-pill${net === "solana" ? " net-solana" : ""}">${escapeHtml(formatNetworkLabel(net))}</span>`)
       .join(" ");
@@ -1678,17 +1678,23 @@ export function renderChannelsPage(card: {
     : "";
   const totalAuditsNum = card.totalAudits ?? cs?.audits ?? 0;
   const solanaAuditsNum = cs?.solanaAudits ?? callers.reduce((sum, c) => sum + (c.solana?.audits ?? 0), 0);
-  const solanaShareLine = totalAuditsNum > 0
+  // The share and the filter appear only once every audit carries its network (older records are
+  // rebuilt in batches); a partial count would understate Solana.
+  const networksComplete =
+    cs?.solanaAudits !== undefined &&
+    callers.length > 0 &&
+    callers.every((c) => Array.isArray(c.networks) && c.networks.length > 0 && !c.networks.includes("unknown"));
+  const solanaShareLine = totalAuditsNum > 0 && networksComplete
     ? ` · <strong>${n(solanaAuditsNum)} of ${n(totalAuditsNum)} audits are Solana tokens</strong>.`
     : ".";
   const callerCard = `<section class="card hero-card">
         <h1 class="hero-headline" style="margin-top:0;">Caller report card</h1>
         <p class="sub">Call trackers post brags such as "x17 call: $9.3K ➡️ $160K". Receipts opens the caller's original post and checks both numbers against CoinGecko's price history: was the token really at the claimed market cap when the call went out, and did it really reach the claimed peak? Then it shows what holding from the call gives today, because a peak is not what a follower takes home.</p>
         <p class="sub"><strong>${totalAuditsNum}</strong> calls audited on their own · every row links to its sealed receipt${solanaShareLine}</p>
-        <div class="net-filter" role="group" aria-label="Filter callers by network">
+        ${networksComplete ? `<div class="net-filter" role="group" aria-label="Filter callers by network">
           <button type="button" data-net-filter="all" aria-pressed="true">All networks</button>
           <button type="button" data-net-filter="solana" aria-pressed="false">Solana only</button>
-        </div>
+        </div>` : ""}
         <div class="tbl-wrap"><table id="caller-table">
           <tr><th>Caller</th><th>Networks</th><th>Calls audited</th><th>Entry held up</th><th>Peak held up</th><th>Claimed (median)</th><th>Holding from the call, now (median)</th><th>Holders now below entry</th></tr>
           ${callerRows || `<tr><td colspan="8">No call audits yet.</td></tr>`}
