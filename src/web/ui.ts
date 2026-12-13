@@ -272,6 +272,15 @@ table.mini th { color: var(--muted, #525b68); font-size: 0.78rem; text-transform
 .brag-link { display: inline-block; margin-top: 6px; font-weight: 600; font-size: 0.92rem; }
 .live-watch { margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--card, #fff); font-size: 0.92rem; line-height: 1.5; }
 .live-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #1f9d55; margin-right: 8px; vertical-align: 1px; box-shadow: 0 0 0 3px rgba(31,157,85,.18); }
+.auto-band { margin: 0 0 18px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: 0 1px 2px rgba(20,24,31,0.04); }
+.auto-band-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; margin-bottom: 8px; font-size: 0.92rem; }
+.auto-band-title { display: inline-flex; align-items: center; font-weight: 750; color: var(--ink); }
+.auto-stats { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.auto-stat { display: inline-block; padding: 3px 9px; border-radius: 999px; background: var(--surface-alt); color: var(--ink); font-size: 0.82rem; font-weight: 600; }
+.auto-list { list-style: none; margin: 0; padding: 0; }
+.auto-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 7px 0; border-top: 1px solid var(--border); font-size: 0.9rem; line-height: 1.45; }
+.auto-list li:first-child { border-top: 0; padding-top: 2px; }
+.auto-list .when { color: var(--muted); margin-left: auto; font-size: 0.82rem; }
 .mini-list { list-style: none; margin: 0; padding: 0; }
 .mini-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 9px 0; border-top: 1px solid var(--border); font-size: 0.92rem; }
 .mini-list li:first-child { border-top: 0; padding-top: 0; }
@@ -285,7 +294,7 @@ footer { margin-top: 26px; padding-top: 14px; border-top: 1px solid var(--border
   .actions button, .actions .btn-link { padding: 8px 11px; font-size: 0.85rem; }
   .legend { grid-template-columns: 1fr; gap: 4px; }
   .legend dd { margin-bottom: 8px; }
-  .mini-list .when { margin-left: 0; width: 100%; }
+  .mini-list .when, .auto-list .when { margin-left: 0; width: 100%; }
 }
 `;
 
@@ -318,6 +327,14 @@ const FAVICON_LINK = `<link rel="icon" href="data:image/svg+xml,${encodeURICompo
 
 const UNSEALED_NOTE = "Not sealed on Solana: no seal transaction was sent for this check. You can still recheck the receipt's fingerprint under Proof.";
 
+export interface HomeChannelTotals {
+  totalChecks: number;
+  totalAudits: number;
+  callers: number;
+  copyGroups: number;
+  withdrawn: number;
+}
+
 export interface HomePageOptions {
   /** Most recent receipts, newest first (shown under the form). */
   recent?: EvidenceBundle[];
@@ -327,6 +344,10 @@ export interface HomePageOptions {
   origin?: string;
   /** The newest receipt the channel watch made on its own, shown as a live line on top. */
   latestWatch?: EvidenceBundle | null;
+  /** Up to 3 newest receipts made by the autonomous watch, shown above the form. */
+  recentWatch?: EvidenceBundle[];
+  /** Cached /channels summary totals shown in the autonomous watch band above the form. */
+  channelTotals?: HomeChannelTotals | null;
   /** Clock for "x minutes ago" (tests pass a fixed value). */
   nowMs?: number;
   /** All call audits added up (from the cached report), shown as the finding under the title. */
@@ -392,7 +413,13 @@ export function renderHomePage(opts: HomePageOptions = {}): string {
     ${topbar("/")}
 
     <main>
-      ${renderLiveWatchHtml(opts.latestWatch ?? null, opts.nowMs ?? Date.now())}
+      ${renderAutonomousBandHtml({
+        recentWatch: opts.recentWatch,
+        latestWatch: opts.latestWatch ?? null,
+        channelTotals: opts.channelTotals ?? null,
+        callSummary: opts.callSummary ?? null,
+        nowMs: opts.nowMs ?? Date.now(),
+      })}
       <h1 class="hero-title">Is that coin post true?</h1>
       <p class="hero-lead">Fact-check any Solana coin post against live CoinGecko numbers in seconds. Every verdict comes with the data behind it and a receipt sealed on Solana.</p>
       ${renderBragFindingHtml(opts.callSummary)}
@@ -1457,6 +1484,60 @@ export function renderLiveWatchHtml(bundle: EvidenceBundle | null, nowMs: number
   return `<p class="live-watch"><span class="live-dot" aria-hidden="true"></span><strong>Checked on its own ${escapeHtml(agoText(bundle.createdAt, nowMs))}:</strong> a ${escapeHtml(displaySymbol(bundle.token.symbol))} post in <a href="https://t.me/${escapeHtml(m[1])}/${escapeHtml(m[2])}" target="_blank" rel="noreferrer">t.me/${escapeHtml(m[1])}</a>, ${escapeHtml(verdictText)}. <a href="/r/${encodeURIComponent(bundle.id)}">Receipt</a> · <a href="/channels">Channel report card</a></p>`;
 }
 
+/**
+ * Autonomous watch summary band shown above the form on the home page:
+ * up to 3 latest self-triggered checks plus cached /channels totals.
+ */
+export function renderAutonomousBandHtml(opts: {
+  recentWatch?: EvidenceBundle[];
+  latestWatch?: EvidenceBundle | null;
+  channelTotals?: HomeChannelTotals | null;
+  callSummary?: CallSummary | null;
+  nowMs: number;
+}): string {
+  const candidates = (opts.recentWatch && opts.recentWatch.length > 0 ? opts.recentWatch : opts.latestWatch ? [opts.latestWatch] : []).slice(0, 3);
+  const rows = candidates
+    .map((bundle) => {
+      const m = bundle.inputPost.match(/^https:\/\/t\.me\/([A-Za-z0-9_]+)\/(\d+)\s/);
+      if (!m) return "";
+      const settled = bundle.verdicts.filter((v) => v.verdict !== "UNVERIFIABLE");
+      const wrong = settled.filter((v) => v.verdict === "FALSE" || v.verdict === "MISLEADING").length;
+      const verdictText = wrong
+        ? `${wrong} of ${settled.length} claim${settled.length === 1 ? "" : "s"} did not hold up`
+        : `${settled.length} claim${settled.length === 1 ? "" : "s"} held up`;
+      return `<li><span class="token-pill">${escapeHtml(displaySymbol(bundle.token.symbol))}</span><span><a href="https://t.me/${escapeHtml(m[1])}/${escapeHtml(m[2])}" target="_blank" rel="noreferrer">t.me/${escapeHtml(m[1])}</a> · ${escapeHtml(verdictText)} · <a href="/r/${encodeURIComponent(bundle.id)}">Receipt</a></span><span class="when">${escapeHtml(agoText(bundle.createdAt, opts.nowMs))}</span></li>`;
+    })
+    .filter(Boolean);
+
+  const totals = opts.channelTotals;
+  const cs = opts.callSummary;
+  const audits = totals?.totalAudits ?? cs?.audits ?? 0;
+  const callers = totals?.callers ?? cs?.callers ?? 0;
+  const checks = totals?.totalChecks ?? 0;
+  const copies = totals?.copyGroups ?? 0;
+  const stats: string[] = [];
+  if (audits > 0) stats.push(`${audits.toLocaleString("en-US")} call brags audited`);
+  if (callers > 0) stats.push(`${callers.toLocaleString("en-US")} callers`);
+  if (checks > 0) stats.push(`${checks.toLocaleString("en-US")} channel posts checked`);
+  if (copies > 0) stats.push(`${copies.toLocaleString("en-US")} duplicate-post groups`);
+
+  if (rows.length === 0 && stats.length === 0) return "";
+
+  const statsHtml = stats.length
+    ? `<div class="auto-stats">${stats.map((s) => `<span class="auto-stat">${escapeHtml(s)}</span>`).join("")}</div>`
+    : "";
+  const listHtml = rows.length ? `<ul class="auto-list">${rows.join("")}</ul>` : "";
+
+  return `<section class="auto-band" aria-label="Latest autonomous checks">
+        <div class="auto-band-head">
+          <span class="auto-band-title"><span class="live-dot" aria-hidden="true"></span>Running on its own every 15 minutes</span>
+          <a href="/channels">Channel &amp; caller report card</a>
+        </div>
+        ${statsHtml}
+        ${listHtml}
+      </section>`;
+}
+
 export function renderChannelsPage(card: {
   generatedAt: string;
   since: string | null;
@@ -1570,7 +1651,7 @@ export function renderChannelsPage(card: {
           <tr><th>Caller</th><th>Calls audited</th><th>Entry held up</th><th>Peak held up</th><th>Claimed (median)</th><th>Holding from the call, now (median)</th><th>Holders now below entry</th></tr>
           ${callerRows || `<tr><td colspan="7">No call audits yet.</td></tr>`}
         </table></div>
-        <p class="sub" style="margin-top:10px;">Entry: the claimed market cap is inside the price range of the 1-minute candle that holds the call (25% margin; the 5-minute candle when no minute traded around the call). Peak: the highest market cap after the call reached the claim (15% margin). "Can't check" means no pool traded yet when the call went out; it never counts against the caller.</p>
+        <p class="sub" style="margin-top:10px;">Entry: the claimed market cap is inside the price range of the 1-minute candle that holds the call (25% margin; the 5-minute candle when no minute traded around the call). Peak: the highest market cap after the call reached the claim (15% margin). "Can't check" means no pool traded yet when the call went out; it never counts against the caller. Market cap / FDV history = price history x today's market cap (or FDV) / price, so historical values can drift for tokens whose supply changed.</p>
       </section>`;
   const rows = card.channels
     .map(

@@ -336,18 +336,29 @@ export function createAppHandler(deps: AppDependencies = {}) {
         return [] as EvidenceBundle[];
       });
       const recent = recent20.slice(0, 3);
-      const latestWatch = recent20.find((b) => watchSourceOf(b)) ?? null;
+      const recentWatch = recent20.filter((b) => watchSourceOf(b)).slice(0, 3);
+      const latestWatch = recentWatch[0] ?? null;
       // Only the cached report: the home page never rebuilds it.
       let callSummary = null;
+      let channelTotals = null;
       const cachedRaw = env.RECEIPTS_KV ? await env.RECEIPTS_KV.get(SCORECARD_CACHE_KEY).catch(() => null) : null;
       if (cachedRaw) {
         try {
-          callSummary = (JSON.parse(cachedRaw) as Scorecard).callSummary ?? null;
+          const cachedCard = JSON.parse(cachedRaw) as Scorecard;
+          callSummary = cachedCard.callSummary ?? null;
+          channelTotals = {
+            totalChecks: cachedCard.totalChecks ?? 0,
+            totalAudits: cachedCard.totalAudits ?? cachedCard.callSummary?.audits ?? 0,
+            callers: cachedCard.callSummary?.callers ?? cachedCard.callers?.length ?? 0,
+            copyGroups: cachedCard.copyGroups?.length ?? 0,
+            withdrawn: cachedCard.withdrawn?.length ?? 0,
+          };
         } catch {
           callSummary = null;
+          channelTotals = null;
         }
       }
-      return new Response(renderHomePage({ recent, latestWatch, callSummary, sealing: Boolean((env.SOLANA_WALLET_SECRET || "").trim()), origin: url.origin }), {
+      return new Response(renderHomePage({ recent, latestWatch, recentWatch, channelTotals, callSummary, sealing: Boolean((env.SOLANA_WALLET_SECRET || "").trim()), origin: url.origin }), {
         status: 200,
         headers: { "Content-Type": "text/html; charset=utf-8" },
       });

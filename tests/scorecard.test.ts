@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EvidenceBundle } from "../src/bundle/canonical.js";
 import { buildScorecard, watchSourceOf } from "../src/watch/scorecard.js";
-import { renderChannelsPage, renderLiveWatchHtml } from "../src/web/ui.js";
+import { renderAutonomousBandHtml, renderChannelsPage, renderHomePage, renderLiveWatchHtml } from "../src/web/ui.js";
 
 function bundle(id: string, inputPost: string, verdicts: string[], createdAt: string, symbol = "TKN"): EvidenceBundle {
   return {
@@ -49,6 +49,7 @@ describe("channel report card", () => {
     expect(html).toContain("<strong>75%</strong>");
     expect(html).toContain('href="/r/w2"');
     expect(html).toContain("Withdrawn by us");
+    expect(html).toContain("Market cap / FDV history = price history x today's market cap (or FDV) / price");
     expect(html).not.toContain('href="/r/w5"');
   });
 
@@ -58,5 +59,27 @@ describe("channel report card", () => {
     expect(html).toContain("1 of 2 claims did not hold up");
     expect(html).toContain('href="/channels"');
     expect(renderLiveWatchHtml(bundles[4], Date.now())).toBe("");
+  });
+
+  it("renders the autonomous watch band with up to 3 checks and /channels totals above the home form", () => {
+    const html = renderHomePage({
+      recentWatch: [bundles[1], bundles[2], bundles[0], bundles[3]],
+      channelTotals: { totalChecks: 54, totalAudits: 1513, callers: 274, copyGroups: 28, withdrawn: 24 },
+      nowMs: Date.parse("2026-12-09T03:15:00Z"),
+    });
+    const bandPos = html.indexOf('aria-label="Latest autonomous checks"');
+    const formPos = html.indexOf('id="check-form"');
+    expect(bandPos).toBeGreaterThan(-1);
+    expect(formPos).toBeGreaterThan(bandPos);
+    expect(html).toContain("Running on its own every 15 minutes");
+    expect(html).toContain("1,513 call brags audited");
+    expect(html).toContain("274 callers");
+    expect(html).toContain("54 channel posts checked");
+    expect(html).toContain("28 duplicate-post groups");
+    expect(html).toContain('href="/r/w2"');
+    expect(html).toContain('href="/r/w3"');
+    expect(html).toContain('href="/r/w1"');
+    expect(html).not.toContain('href="/r/w4"');
+    expect(renderAutonomousBandHtml({ recentWatch: [], channelTotals: null, nowMs: Date.now() })).toBe("");
   });
 });
