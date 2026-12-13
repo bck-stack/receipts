@@ -298,6 +298,14 @@ export async function auditCall(params: {
           : {}),
       };
       const holdText = holdMultiple !== null ? ` Holding from the call to now gives x${formatMultiple(holdMultiple)} (${usd(nowUsd)}).` : ` Now ${usd(nowUsd)}.`;
+      // 12 Dec (rcpt_6b1b9a7467): when the token rises after the brag is posted, now exceeds the
+      // call-to-brag peak; spell out the window so "peak $277.6K; now $466.4K" does not contradict itself.
+      const roseAfterBrag = nowUsd > peakUsd;
+      // The brag's own minute, whatever the series step: on an hour or day series when() would give
+      // only the hour or the date, and times without a date are read on the brag's UTC day.
+      const bragWhen = hhmm(achievedAt);
+      const peakLead = roseAfterBrag ? `Between the call and the brag (${bragWhen})` : "After the call";
+      const roseNote = roseAfterBrag ? " It rose after the brag was posted." : "";
       const verdicts: ClaimVerdict[] = [
         {
           claim: { type: "call_entry_mcap", rawText: `Called at ${usd(achievement.entryUsd)}`, value: achievement.entryUsd, unit: "usd", comparator: "eq" },
@@ -323,15 +331,17 @@ export async function auditCall(params: {
           claim: { type: "call_peak_mcap", rawText: `Reached ${usd(achievement.peakUsd)} (x${achievement.multiple})`, value: achievement.peakUsd, unit: "usd", comparator: "gte" },
           verdict: peakOk ? "TRUE" : "FALSE",
           claimedDisplay: usd(achievement.peakUsd),
-          observedDisplay: `peak ${usd(peakUsd)} (${when(peakCandle[0])}); now ${usd(nowUsd)}${holdMultiple !== null ? ` (x${formatMultiple(holdMultiple)} from the call)` : ""}`,
+          observedDisplay: `peak ${usd(peakUsd)} (${when(peakCandle[0])})${roseAfterBrag ? ` before the brag at ${bragWhen}` : ""}; now ${usd(nowUsd)}${holdMultiple !== null ? ` (x${formatMultiple(holdMultiple)} from the call)` : ""}`,
           observedValue: Math.round(peakUsd),
           reason:
             (peakOk
               ? // 11 Dec (OFFROUTER): a $1.58M peak against a claimed $1.6M read "so $1.60M was reached".
                 peakUsd >= achievement.peakUsd
-                ? `After the call the ${basis} peaked at ${usd(peakUsd)} (${utc(peakCandle[0])}), so ${usd(achievement.peakUsd)} was reached.`
-                : `After the call the ${basis} peaked at ${usd(peakUsd)} (${utc(peakCandle[0])}), within ${Math.round(PEAK_TOLERANCE * 100)}% of the claimed ${usd(achievement.peakUsd)}.`
-              : `After the call the ${basis} peaked at ${usd(peakUsd)} (${utc(peakCandle[0])}), short of ${usd(achievement.peakUsd)}.`) + holdText,
+                ? `${peakLead} the ${basis} peaked at ${usd(peakUsd)} (${utc(peakCandle[0])}), so ${usd(achievement.peakUsd)} was reached.`
+                : `${peakLead} the ${basis} peaked at ${usd(peakUsd)} (${utc(peakCandle[0])}), within ${Math.round(PEAK_TOLERANCE * 100)}% of the claimed ${usd(achievement.peakUsd)}.`
+              : `${peakLead} the ${basis} peaked at ${usd(peakUsd)} (${utc(peakCandle[0])}), short of ${usd(achievement.peakUsd)}.`) +
+            holdText +
+            roseNote,
           ...ohlcvMeta,
           metrics,
         },

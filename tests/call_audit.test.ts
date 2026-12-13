@@ -181,6 +181,114 @@ describe("call audit", () => {
     expect(r.verdicts[1].verdict).toBe("FALSE");
   });
 
+  it("spells out the call-to-brag peak window when now exceeds the peak (12 Dec: rcpt_6b1b9a7467)", async () => {
+    const callAt = Date.parse("2026-12-12T14:00:00Z") / 1000;
+    const peakAt = Date.parse("2026-12-12T15:05:00Z") / 1000;
+    const bragAt = Date.parse("2026-12-12T19:10:00Z") / 1000;
+    const s = 1e12;
+    const fdvCandles = [
+      [callAt, 176_667 / s, 180_000 / s, 170_000 / s, 178_000 / s, 1000],
+      [peakAt, 240_000 / s, 277_600 / s, 230_000 / s, 250_000 / s, 1000],
+      [bragAt - 300, 220_000 / s, 230_000 / s, 210_000 / s, 225_000 / s, 1000],
+    ];
+    const fdvFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes(`/tokens/${ADDR}`)) {
+        return new Response(
+          JSON.stringify({ data: { attributes: { symbol: "ALM", name: "Asian Lives Matter", price_usd: String(466_400 / s), fdv_usd: "466400", market_cap_usd: null } } }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return fakeFetch(fdvCandles)(input);
+    }) as typeof fetch;
+    const ach = { ...parseAchievement(ALM_TEXT, ALM_LINKS, achievementPost.url)!, entryUsd: 176_700, peakUsd: 469_000 };
+    const bragPost = post({ ...achievementPost, postedAt: new Date(bragAt * 1000).toISOString() });
+    const origCall = post({ ...callPost, postedAt: new Date(callAt * 1000).toISOString() });
+    const r = await auditCall({
+      achievement: ach,
+      achievementPost: bragPost,
+      call: origCall,
+      client: new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fdvFetch, maxRetries: 0 }),
+      nowMs: bragAt * 1000 + 3_600_000,
+      makeId: () => "rcpt_postbrag_fdv",
+      store: new MemoryBundleStore(),
+    });
+    if (typeof r === "string") throw new Error(r);
+    expect(r.basis).toBe("FDV");
+    expect(r.verdicts[1].verdict).toBe("FALSE");
+    expect(r.verdicts[1].observedDisplay).toBe("peak $277.6K (15:05 UTC) before the brag at 19:10 UTC; now $466.4K (x2.64 from the call)");
+    expect(r.verdicts[1].reason).toBe(
+      "Between the call and the brag (19:10 UTC) the FDV peaked at $277.6K (2026-12-12T15:05:00Z), short of $469.0K. Holding from the call to now gives x2.64 ($466.4K). It rose after the brag was posted.",
+    );
+
+    // Same clarification applies when the basis is market cap (nowUsd > peakUsd).
+    const callCandle = Math.floor(CALL_AT / 300) * 300;
+    const belowNowCandles = [
+      [callCandle, 705_900 / s, 761_000 / s, 705_900 / s, 761_000 / s, 1000],
+      [callCandle + 3600, 800_000 / s, 900_000 / s, 790_000 / s, 850_000 / s, 1000],
+    ];
+    const mcapHigherNow = await auditCall({
+      achievement: parseAchievement(ALM_TEXT, ALM_LINKS, achievementPost.url)!,
+      achievementPost,
+      call: callPost,
+      client: new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch(belowNowCandles), maxRetries: 0 }),
+      nowMs: ACH_AT * 1000 + 3_600_000,
+      makeId: () => "rcpt_postbrag_mcap",
+      store: new MemoryBundleStore(),
+    });
+    if (typeof mcapHigherNow === "string") throw new Error(mcapHigherNow);
+    expect(mcapHigherNow.basis).toBe("market cap");
+    expect(mcapHigherNow.verdicts[1].verdict).toBe("FALSE");
+    expect(mcapHigherNow.verdicts[1].observedDisplay).toBe("peak $900.0K (08:05 UTC) before the brag at 20:03 UTC; now $1.00M (x1.42 from the call)");
+    expect(mcapHigherNow.verdicts[1].reason).toBe(
+      "Between the call and the brag (20:03 UTC) the market cap peaked at $900.0K (2026-12-08T08:05:00Z), short of $3.10M. Holding from the call to now gives x1.42 ($1.00M). It rose after the brag was posted.",
+    );
+  });
+
+  it("keeps the original peak wording unchanged whenever nowUsd <= peakUsd", async () => {
+    const s = 1e12;
+    const callCandle = Math.floor(CALL_AT / 300) * 300;
+    const ach = parseAchievement(ALM_TEXT, ALM_LINKS, achievementPost.url)!;
+
+    // Equal: nowUsd === peakUsd ($1.00M)
+    const equalCandles = [
+      [callCandle, 705_900 / s, 761_000 / s, 705_900 / s, 761_000 / s, 1000],
+      [callCandle + 3600, 900_000 / s, 1_000_000 / s, 850_000 / s, 950_000 / s, 1000],
+    ];
+    const eq = await auditCall({
+      achievement: ach,
+      achievementPost,
+      call: callPost,
+      client: new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch(equalCandles), maxRetries: 0 }),
+      nowMs: ACH_AT * 1000,
+      makeId: () => "rcpt_eq_peak",
+      store: new MemoryBundleStore(),
+    });
+    if (typeof eq === "string") throw new Error(eq);
+    expect(eq.verdicts[1].verdict).toBe("FALSE");
+    expect(eq.verdicts[1].observedDisplay).toBe("peak $1.00M (08:05 UTC); now $1.00M (x1.42 from the call)");
+    expect(eq.verdicts[1].reason).toBe(
+      "After the call the market cap peaked at $1.00M (2026-12-08T08:05:00Z), short of $3.10M. Holding from the call to now gives x1.42 ($1.00M).",
+    );
+
+    // Lower: nowUsd < peakUsd ($1.00M < $2.00M)
+    const lt = await auditCall({
+      achievement: ach,
+      achievementPost,
+      call: callPost,
+      client: new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch(candlesAround(705_900, 761_000, 2_000_000)), maxRetries: 0 }),
+      nowMs: ACH_AT * 1000,
+      makeId: () => "rcpt_lt_peak",
+      store: new MemoryBundleStore(),
+    });
+    if (typeof lt === "string") throw new Error(lt);
+    expect(lt.verdicts[1].verdict).toBe("FALSE");
+    expect(lt.verdicts[1].observedDisplay).toBe("peak $2.00M (08:05 UTC); now $1.00M (x1.42 from the call)");
+    expect(lt.verdicts[1].reason).toBe(
+      "After the call the market cap peaked at $2.00M (2026-12-08T08:05:00Z), short of $3.10M. Holding from the call to now gives x1.42 ($1.00M).",
+    );
+  });
+
   it("marks the entry UNVERIFIABLE when no pool traded at the call, and still checks the peak", async () => {
     const later = candlesAround(705_900, 761_000, 3_230_000).filter((c) => c[0] > CALL_AT + 300);
     const client = new CoinGeckoClient({ mode: "pro", apiKey: "k", fetchFn: fakeFetch(later), maxRetries: 0 });
