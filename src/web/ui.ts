@@ -1690,7 +1690,7 @@ export function renderChannelsPage(card: {
   const callerCard = `<section class="card hero-card">
         <h1 class="hero-headline" style="margin-top:0;">Caller report card</h1>
         <p class="sub">Call trackers post brags such as "x17 call: $9.3K ➡️ $160K". Receipts opens the caller's original post and checks both numbers against CoinGecko's price history: was the token really at the claimed market cap when the call went out, and did it really reach the claimed peak? Then it shows what holding from the call gives today, because a peak is not what a follower takes home.</p>
-        <p class="sub"><strong>${totalAuditsNum}</strong> calls audited on their own · every row links to its sealed receipt${solanaShareLine}</p>
+        <p class="sub"><strong>${n(totalAuditsNum)}</strong> calls audited on their own · every row links to its sealed receipt${solanaShareLine}</p>
         ${networksComplete ? `<div class="net-filter" role="group" aria-label="Filter callers by network">
           <button type="button" data-net-filter="all" aria-pressed="true">All networks</button>
           <button type="button" data-net-filter="solana" aria-pressed="false">Solana only</button>

@@ -676,4 +676,9 @@ describe("channels network share", () => {
     expect(page).toContain("1 of 2 audits are Solana tokens");
     expect(page).toContain("Solana only");
   });
+  it("writes the audit count with a thousands separator", () => {
+    const page = renderChannelsPage({ ...base, totalAudits: 1519, callers: [caller(["solana", "bsc"])], callSummary: { solanaAudits: 1127 } } as never);
+    expect(page).toContain("<strong>1,519</strong> calls audited on their own");
+    expect(page).toContain("1,127 of 1,519 audits are Solana tokens");
+  });
 });
