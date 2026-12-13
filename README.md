@@ -125,3 +125,4 @@ Claims not exposed by CoinGecko (such as `lp_locked_or_burned` or `"team is full
 - [Receipt result page (desktop)](docs/screenshots/receipt-desktop.png)
 - [Receipt result page (mobile)](docs/screenshots/receipt-mobile.png)
 - [Shareable 1200x630 PNG OG card](docs/screenshots/og-card.png)
+- [Channel report cards: what a brag is worth (desktop)](docs/screenshots/channels-desktop.png)
