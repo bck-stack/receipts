@@ -1,5 +1,5 @@
 import type { EvidenceBundle } from "../bundle/canonical.js";
-import type { CallSummary, CopyGroup } from "../watch/scorecard.js";
+import { formatNetworkLabel, networkOfBundle, type CallSummary, type CallerNetworkSlice, type CopyGroup } from "../watch/scorecard.js";
 import { buildWeeklyReport } from "../bundle/report.js";
 
 function escapeHtml(raw: string): string {
@@ -281,6 +281,12 @@ table.mini th { color: var(--muted, #525b68); font-size: 0.78rem; text-transform
 .auto-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 7px 0; border-top: 1px solid var(--border); font-size: 0.9rem; line-height: 1.45; }
 .auto-list li:first-child { border-top: 0; padding-top: 2px; }
 .auto-list .when { color: var(--muted); margin-left: auto; font-size: 0.82rem; }
+.net-pill { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em; background: var(--unver-bg); color: var(--unver-fg); }
+.net-pill.net-solana { background: var(--true-bg); color: var(--true-fg); }
+.net-filter { display: inline-flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.net-filter button { padding: 6px 12px; font-size: 0.84rem; border-radius: 999px; }
+.net-filter button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.net-filter button[aria-pressed="false"] { background: #fff; color: var(--ink); border-color: #c9c3b6; }
 .mini-list { list-style: none; margin: 0; padding: 0; }
 .mini-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 9px 0; border-top: 1px solid var(--border); font-size: 0.92rem; }
 .mini-list li:first-child { border-top: 0; padding-top: 0; }
@@ -369,12 +375,19 @@ export function renderBragFindingHtml(cs: CallSummary | null | undefined): strin
       </section>`;
 }
 
-function renderRecentMiniHtml(bundles: EvidenceBundle[]): string {
-  if (!bundles.length) return "";
+function renderRecentMiniHtml(bundles: EvidenceBundle[], showEmptyFallback = false): string {
+  if (!bundles.length) {
+    if (!showEmptyFallback) return "";
+    return `<section class="card" aria-labelledby="latest-h">
+        <h2 id="latest-h" class="section-h">Latest receipts</h2>
+        <p class="sub" style="margin:0;">The latest checks are the automatic ones above; checks run by visitors appear here.</p>
+        <p class="sub" style="margin:10px 0 0;"><a href="/recent">All recent checks</a> · <a href="/report">Weekly report</a></p>
+      </section>`;
+  }
   const items = bundles
     .map((b) => {
       const { headline } = summarizeVerdictCounts(b);
-      return `<li><span class="token-pill">${escapeHtml(displaySymbol(b.token.symbol))}</span><a href="/r/${encodeURIComponent(b.id)}">${escapeHtml(headline)}</a><span class="when">${escapeHtml(formatUtcTime(b.createdAt))}${b.seal.signature ? (b.seal.network === "devnet" ? " · sealed on Solana devnet" : " · sealed on Solana") : ""}</span></li>`;
+      return `<li><span class="token-pill">${escapeHtml(displaySymbol(b.token.symbol))}</span><a href="/r/${encodeURIComponent(b.id)}">${escapeHtml(headline)}</a><span class="when">${escapeHtml(formatUtcTime(b.createdAt))}${b.seal?.signature ? (b.seal.network === "devnet" ? " · sealed on Solana devnet" : " · sealed on Solana") : ""}</span></li>`;
     })
     .join("");
   return `<section class="card" aria-labelledby="latest-h">
@@ -393,7 +406,11 @@ export function bookmarkletHref(origin: string): string {
 }
 
 export function renderHomePage(opts: HomePageOptions = {}): string {
-  const recent = (opts.recent || []).slice(0, 3);
+  const shownWatch = (opts.recentWatch && opts.recentWatch.length > 0 ? opts.recentWatch : opts.latestWatch ? [opts.latestWatch] : []).slice(0, 3);
+  const watchIds = new Set(shownWatch.filter((b) => /^https:\/\/t\.me\/([A-Za-z0-9_]+)\/(\d+)\s/.test(b.inputPost)).map((b) => b.id));
+  const rawRecent = opts.recent || [];
+  const recent = rawRecent.filter((b) => !watchIds.has(b.id)).slice(0, 3);
+  const showEmptyLatest = rawRecent.length > 0 && recent.length === 0;
   const sealStep = opts.sealing
     ? "All raw CoinGecko responses are fingerprinted into one receipt, and the fingerprint is written to Solana. Anyone can recheck it later and confirm nothing was edited."
     : "All raw CoinGecko responses are fingerprinted into one receipt with a shareable link. Anyone can recheck the fingerprint on the <a href=\"/verify\">verify page</a> and confirm nothing was edited.";
@@ -443,7 +460,7 @@ export function renderHomePage(opts: HomePageOptions = {}): string {
       <div id="status-area" aria-live="polite"></div>
       <section id="result-area" aria-label="Fact-check results"></section>
 
-      ${renderRecentMiniHtml(recent)}
+      ${renderRecentMiniHtml(recent, showEmptyLatest)}
 
       <section class="card" aria-labelledby="how-h">
         <h2 id="how-h" class="section-h">How a check works</h2>
@@ -467,7 +484,7 @@ export function renderHomePage(opts: HomePageOptions = {}): string {
       <section class="card" aria-labelledby="agents-h">
         <h2 id="agents-h" class="section-h">For agents</h2>
         <p class="sub" style="margin:0 0 8px;">AI agents can pay $0.03 USDC on Solana via x402 per check for verdicts and a Solana-sealed receipt.</p>
-        <pre class="mono" style="margin:0;overflow-x:auto;white-space:pre;">curl -i -X POST ${escapeHtml(opts.origin || "https://receipts-check.vercel.app")}/api/x402/check -H "Content-Type: application/json" -d '{"post":"$JUP up 300% today"}'</pre>
+        <pre class="mono" style="margin:0;white-space:pre-wrap;word-break:break-all;">curl -i -X POST ${escapeHtml(opts.origin || "https://receipts-check.vercel.app")}/api/x402/check -H "Content-Type: application/json" -d '{"post":"$JUP up 300% today"}'</pre>
       </section>
     </main>
 
@@ -1505,7 +1522,9 @@ export function renderAutonomousBandHtml(opts: {
       const verdictText = wrong
         ? `${wrong} of ${settled.length} claim${settled.length === 1 ? "" : "s"} did not hold up`
         : `${settled.length} claim${settled.length === 1 ? "" : "s"} held up`;
-      return `<li><span class="token-pill">${escapeHtml(displaySymbol(bundle.token.symbol))}</span><span><a href="https://t.me/${escapeHtml(m[1])}/${escapeHtml(m[2])}" target="_blank" rel="noreferrer">t.me/${escapeHtml(m[1])}</a> · ${escapeHtml(verdictText)} · <a href="/r/${encodeURIComponent(bundle.id)}">Receipt</a></span><span class="when">${escapeHtml(agoText(bundle.createdAt, opts.nowMs))}</span></li>`;
+      const net = networkOfBundle(bundle);
+      const netBadge = `<span class="net-pill${net === "solana" ? " net-solana" : ""}">${escapeHtml(formatNetworkLabel(net))}</span>`;
+      return `<li><span class="token-pill">${escapeHtml(displaySymbol(bundle.token.symbol))}</span>${netBadge}<span><a href="https://t.me/${escapeHtml(m[1])}/${escapeHtml(m[2])}" target="_blank" rel="noreferrer">t.me/${escapeHtml(m[1])}</a> · ${escapeHtml(verdictText)} · <a href="/r/${encodeURIComponent(bundle.id)}">Receipt</a></span><span class="when">${escapeHtml(agoText(bundle.createdAt, opts.nowMs))}</span></li>`;
     })
     .filter(Boolean);
 
@@ -1562,7 +1581,9 @@ export function renderChannelsPage(card: {
     medianClaimedMultiple: number | null;
     medianHoldMultiple: number | null;
     holdersDown: number;
-    receipts: Array<{ id: string; createdAt: string; symbol: string; callUrl: string; claimedMultiple: number | null; entry: string; peak: string; holdMultiple: number | null }>;
+    networks?: string[];
+    solana?: CallerNetworkSlice;
+    receipts: Array<{ id: string; createdAt: string; symbol: string; callUrl: string; claimedMultiple: number | null; entry: string; peak: string; holdMultiple: number | null; network?: string }>;
   }>;
   totalAudits?: number;
   callSummary?: CallSummary;
@@ -1572,10 +1593,22 @@ export function renderChannelsPage(card: {
   const xs = (n: number | null) => (n === null ? "–" : `x${n >= 10 ? n.toFixed(0) : n.toFixed(2)}`);
   const frac = (a: number, b: number) => (b ? `${a}/${b}` : "–");
   const mark = (v: string) => (v === "TRUE" ? "held up" : v === "FALSE" ? "did not hold" : "can't check");
+  const netBadges = (nets: string[] | undefined) => {
+    const list = nets && nets.length ? nets : ["unknown"];
+    return list
+      .slice(0, 3)
+      .map((net) => `<span class="net-pill${net === "solana" ? " net-solana" : ""}">${escapeHtml(formatNetworkLabel(net))}</span>`)
+      .join(" ");
+  };
   const callerRows = callers
-    .map(
-      (c) => `<tr><td><a href="https://t.me/${escapeHtml(c.caller)}" target="_blank" rel="noreferrer"><strong>t.me/${escapeHtml(c.caller)}</strong></a></td><td>${c.audits}</td><td>${frac(c.entryHeld, c.entrySettled)}</td><td>${frac(c.peakHeld, c.peakSettled)}</td><td>${xs(c.medianClaimedMultiple)}</td><td><strong>${xs(c.medianHoldMultiple)}</strong></td><td>${c.holdersDown}</td></tr>`
-    )
+    .map((c) => {
+      const s = c.solana;
+      const hasSol = Boolean(s && s.audits > 0);
+      const solAttrs = hasSol && s
+        ? ` data-has-solana="1" data-sol-audits="${s.audits}" data-sol-entry="${escapeHtml(frac(s.entryHeld, s.entrySettled))}" data-sol-peak="${escapeHtml(frac(s.peakHeld, s.peakSettled))}" data-sol-claimed="${escapeHtml(xs(s.medianClaimedMultiple))}" data-sol-hold="${escapeHtml(xs(s.medianHoldMultiple))}" data-sol-down="${s.holdersDown}"`
+        : ` data-has-solana="0"`;
+      return `<tr class="caller-row"${solAttrs}><td><a href="https://t.me/${escapeHtml(c.caller)}" target="_blank" rel="noreferrer"><strong>t.me/${escapeHtml(c.caller)}</strong></a></td><td>${netBadges(c.networks)}</td><td data-col="audits" data-all="${c.audits}">${c.audits}</td><td data-col="entry" data-all="${escapeHtml(frac(c.entryHeld, c.entrySettled))}">${frac(c.entryHeld, c.entrySettled)}</td><td data-col="peak" data-all="${escapeHtml(frac(c.peakHeld, c.peakSettled))}">${frac(c.peakHeld, c.peakSettled)}</td><td data-col="claimed" data-all="${escapeHtml(xs(c.medianClaimedMultiple))}">${xs(c.medianClaimedMultiple)}</td><td data-col="hold" data-all="${escapeHtml(xs(c.medianHoldMultiple))}"><strong>${xs(c.medianHoldMultiple)}</strong></td><td data-col="down" data-all="${c.holdersDown}">${c.holdersDown}</td></tr>`;
+    })
     .join("");
   // Lists for the callers with the most audits; every receipt is in /api/channels.
   const listed = callers.filter((c) => c.audits >= 3).slice(0, 25);
@@ -1643,13 +1676,22 @@ export function renderChannelsPage(card: {
         )
         .join("")}</ul></section>`
     : "";
+  const totalAuditsNum = card.totalAudits ?? cs?.audits ?? 0;
+  const solanaAuditsNum = cs?.solanaAudits ?? callers.reduce((sum, c) => sum + (c.solana?.audits ?? 0), 0);
+  const solanaShareLine = totalAuditsNum > 0
+    ? ` · <strong>${n(solanaAuditsNum)} of ${n(totalAuditsNum)} audits are Solana tokens</strong>.`
+    : ".";
   const callerCard = `<section class="card hero-card">
         <h1 class="hero-headline" style="margin-top:0;">Caller report card</h1>
         <p class="sub">Call trackers post brags such as "x17 call: $9.3K ➡️ $160K". Receipts opens the caller's original post and checks both numbers against CoinGecko's price history: was the token really at the claimed market cap when the call went out, and did it really reach the claimed peak? Then it shows what holding from the call gives today, because a peak is not what a follower takes home.</p>
-        <p class="sub"><strong>${card.totalAudits ?? 0}</strong> calls audited on their own · every row links to its sealed receipt.</p>
-        <div class="tbl-wrap"><table>
-          <tr><th>Caller</th><th>Calls audited</th><th>Entry held up</th><th>Peak held up</th><th>Claimed (median)</th><th>Holding from the call, now (median)</th><th>Holders now below entry</th></tr>
-          ${callerRows || `<tr><td colspan="7">No call audits yet.</td></tr>`}
+        <p class="sub"><strong>${totalAuditsNum}</strong> calls audited on their own · every row links to its sealed receipt${solanaShareLine}</p>
+        <div class="net-filter" role="group" aria-label="Filter callers by network">
+          <button type="button" data-net-filter="all" aria-pressed="true">All networks</button>
+          <button type="button" data-net-filter="solana" aria-pressed="false">Solana only</button>
+        </div>
+        <div class="tbl-wrap"><table id="caller-table">
+          <tr><th>Caller</th><th>Networks</th><th>Calls audited</th><th>Entry held up</th><th>Peak held up</th><th>Claimed (median)</th><th>Holding from the call, now (median)</th><th>Holders now below entry</th></tr>
+          ${callerRows || `<tr><td colspan="8">No call audits yet.</td></tr>`}
         </table></div>
         <p class="sub" style="margin-top:10px;">Entry: the claimed market cap is inside the price range of the 1-minute candle that holds the call (25% margin; the 5-minute candle when no minute traded around the call). Peak: the highest market cap after the call reached the claim (15% margin). "Can't check" means no pool traded yet when the call went out; it never counts against the caller. Market cap / FDV history = price history x today's market cap (or FDV) / price, so historical values can drift for tokens whose supply changed.</p>
       </section>`;
@@ -1731,6 +1773,36 @@ export function renderChannelsPage(card: {
       <a href="/api/channels">JSON</a>
     </footer>
   </div>
+  <script>
+    (function () {
+      const buttons = document.querySelectorAll('[data-net-filter]');
+      const rows = document.querySelectorAll('#caller-table tr.caller-row');
+      if (!buttons.length || !rows.length) return;
+      function apply(mode) {
+        buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.getAttribute('data-net-filter') === mode)));
+        rows.forEach((tr) => {
+          const solOnly = mode === 'solana';
+          const hasSol = tr.getAttribute('data-has-solana') === '1';
+          tr.hidden = solOnly && !hasSol;
+          const setCol = (name, bold) => {
+            const td = tr.querySelector('td[data-col="' + name + '"]');
+            if (!td) return;
+            const val = solOnly && hasSol ? tr.getAttribute('data-sol-' + name) : td.getAttribute('data-all');
+            if (val == null) return;
+            if (bold) td.innerHTML = '<strong>' + val.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</strong>';
+            else td.textContent = val;
+          };
+          setCol('audits', false);
+          setCol('entry', false);
+          setCol('peak', false);
+          setCol('claimed', false);
+          setCol('hold', true);
+          setCol('down', false);
+        });
+      }
+      buttons.forEach((b) => b.addEventListener('click', () => apply(b.getAttribute('data-net-filter') || 'all')));
+    })();
+  </script>
 </body>
 </html>`;
 }

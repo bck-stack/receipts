@@ -335,8 +335,9 @@ export function createAppHandler(deps: AppDependencies = {}) {
         captureError(caught, "index.ts:home-recent", "warning");
         return [] as EvidenceBundle[];
       });
-      const recent = recent20.slice(0, 3);
       const recentWatch = recent20.filter((b) => watchSourceOf(b)).slice(0, 3);
+      const watchIds = new Set(recentWatch.map((b) => b.id));
+      const recent = recent20.filter((b) => !watchIds.has(b.id)).slice(0, 3);
       const latestWatch = recentWatch[0] ?? null;
       // Only the cached report: the home page never rebuilds it.
       let callSummary = null;
@@ -1125,7 +1126,7 @@ async function loadScorecard(env: Env, store: BundleStore): Promise<Scorecard> {
   // record is missing, are read in full.
   const storedRefs = kv ? await readCallRefs(kv) : [];
   // Records written before a field was added are rebuilt from their receipts, a batch per refresh.
-  const stale = new Set(storedRefs.filter((r) => r.bragAt === undefined).slice(0, 150).map((r) => r.id));
+  const stale = new Set(storedRefs.filter((r) => r.bragAt === undefined || r.network === undefined).slice(0, 150).map((r) => r.id));
   const callRefs = storedRefs.filter((r) => !stale.has(r.id));
   const haveRef = new Set(callRefs.map((r) => r.id));
   const bundles: EvidenceBundle[] = [];

@@ -37,6 +37,19 @@ export interface CallAuditRef {
   peak: Verdict;
   /** Today's market cap / market cap at the call, when the call candle exists. */
   holdMultiple: number | null;
+  /** CoinGecko network id used for the audit (e.g. "solana", "bsc", "eth", "unknown"). */
+  network?: string;
+}
+
+export interface CallerNetworkSlice {
+  audits: number;
+  entryHeld: number;
+  entrySettled: number;
+  peakHeld: number;
+  peakSettled: number;
+  medianClaimedMultiple: number | null;
+  medianHoldMultiple: number | null;
+  holdersDown: number;
 }
 
 export interface CallerCard {
@@ -50,6 +63,10 @@ export interface CallerCard {
   medianHoldMultiple: number | null;
   /** Audits where holding from the call to now is below the entry. */
   holdersDown: number;
+  /** Networks observed across this caller's audits (Solana first when present). */
+  networks?: string[];
+  /** Stats for Solana-token audits only, used by the /channels network filter. */
+  solana?: CallerNetworkSlice;
   receipts: CallAuditRef[];
 }
 
@@ -57,6 +74,7 @@ export interface CallerCard {
 export interface CallSummary {
   audits: number;
   callers: number;
+  solanaAudits?: number;
   entrySettled: number;
   entryHeld: number;
   /** Entry claims below the low of the call's candle: the token was already higher when the call went out. */
@@ -133,6 +151,8 @@ export interface CallRef {
   caller: string;
   callUrl: string;
   symbol: string;
+  /** CoinGecko network id for the audited token's pool (e.g. "solana", "bsc", "eth", "base", "unknown"). */
+  network?: string;
   entry: Verdict;
   peak: Verdict;
   entryClaimUsd: number | null;
@@ -145,6 +165,63 @@ export interface CallRef {
   bragAt?: number | null;
   /** Normalized text of the caller's post, up to 300 characters, for spotting the same post. */
   callText: string;
+}
+
+const SOLANA_MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const NOTE_NETWORK_RE = /^(?:entry on\s+)?([a-z0-9_-]+)\s+pool\b/i;
+const SOURCE_NETWORK_RE = /\/onchain\/networks\/([a-z0-9_-]+)\//i;
+
+export function normalizeNetworkId(raw: string | null | undefined): string {
+  const s = (raw || "").trim().toLowerCase();
+  if (!s) return "unknown";
+  if (s === "sol" || s === "solana") return "solana";
+  if (s === "ethereum" || s === "eth") return "eth";
+  if (s === "bnb" || s === "bsc") return "bsc";
+  return s;
+}
+
+/** Extracts the token's network from a receipt bundle (resolutionNote, CoinGecko source URLs, or mint format). */
+export function networkOfBundle(b: Pick<EvidenceBundle, "token" | "sources">): string {
+  const note = b.token?.resolutionNote || "";
+  const mNote = note.match(NOTE_NETWORK_RE);
+  if (mNote) return normalizeNetworkId(mNote[1]);
+  for (const s of b.sources || []) {
+    const mUrl = (s?.url || "").match(SOURCE_NETWORK_RE);
+    if (mUrl) return normalizeNetworkId(mUrl[1]);
+  }
+  const addr = (b.token?.address || "").trim();
+  if (SOLANA_MINT_RE.test(addr)) return "solana";
+  return "unknown";
+}
+
+/** Network for a compact CallRef, falling back to link/domain cues in callText for legacy records. */
+export function networkOfCallRef(r: Pick<CallRef, "network" | "callText">): string {
+  if (r.network) return normalizeNetworkId(r.network);
+  const t = (r.callText || "").toLowerCase();
+  if (/dexscreener\.com\/solana|pump\.fun|solscan\.io|birdeye\.so\/token\/[^?\s]+\?chain=solana|\bjup\.ag\b/.test(t)) return "solana";
+  if (/dexscreener\.com\/bsc|bscscan\.com|four\.meme/.test(t)) return "bsc";
+  if (/dexscreener\.com\/ethereum|etherscan\.io/.test(t)) return "eth";
+  if (/dexscreener\.com\/base|basescan\.org/.test(t)) return "base";
+  return "unknown";
+}
+
+const NETWORK_LABELS: Record<string, string> = {
+  solana: "Solana",
+  bsc: "BSC",
+  eth: "ETH",
+  base: "Base",
+  arbitrum: "Arbitrum",
+  polygon_pos: "Polygon",
+  ton: "TON",
+  sui: "Sui",
+  tron: "Tron",
+  avax: "Avalanche",
+  unknown: "Unknown",
+};
+
+export function formatNetworkLabel(network: string | null | undefined): string {
+  const id = normalizeNetworkId(network);
+  return NETWORK_LABELS[id] ?? id.toUpperCase();
 }
 
 function normalizeCallText(text: string): string {
@@ -166,6 +243,7 @@ export function callRefOf(b: EvidenceBundle): CallRef | null {
     caller: src.channel,
     callUrl: src.postUrl,
     symbol: b.token.symbol,
+    network: networkOfBundle(b),
     entry: entry.verdict,
     peak: peak.verdict,
     entryClaimUsd: num(entry.claim.value),
@@ -187,6 +265,7 @@ function liveRefs(refs: CallRef[], withdrawnIds: Set<string>): CallRef[] {
 export function buildCallerBoard(refs: CallRef[], withdrawnIds: Set<string>): CallerCard[] {
   const by = new Map<string, CallerCard>();
   for (const r of liveRefs(refs, withdrawnIds)) {
+    const net = networkOfCallRef(r);
     const ref: CallAuditRef = {
       id: r.id,
       createdAt: r.createdAt,
@@ -196,11 +275,12 @@ export function buildCallerBoard(refs: CallRef[], withdrawnIds: Set<string>): Ca
       entry: r.entry,
       peak: r.peak,
       holdMultiple: r.holdMultiple,
+      network: net,
     };
     const key = r.caller.toLowerCase();
     let card = by.get(key);
     if (!card) {
-      card = { caller: r.caller, audits: 0, entryHeld: 0, entrySettled: 0, peakHeld: 0, peakSettled: 0, medianClaimedMultiple: null, medianHoldMultiple: null, holdersDown: 0, receipts: [] };
+      card = { caller: r.caller, audits: 0, entryHeld: 0, entrySettled: 0, peakHeld: 0, peakSettled: 0, medianClaimedMultiple: null, medianHoldMultiple: null, holdersDown: 0, networks: [], receipts: [] };
       by.set(key, card);
     }
     card.audits += 1;
@@ -219,6 +299,28 @@ export function buildCallerBoard(refs: CallRef[], withdrawnIds: Set<string>): Ca
     c.medianClaimedMultiple = median(c.receipts.flatMap((r) => (r.claimedMultiple !== null ? [r.claimedMultiple] : [])));
     c.medianHoldMultiple = median(c.receipts.flatMap((r) => (r.holdMultiple !== null ? [r.holdMultiple] : [])));
     c.receipts.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+    const netCounts = new Map<string, number>();
+    const solRows: CallAuditRef[] = [];
+    for (const r of c.receipts) {
+      const net = normalizeNetworkId(r.network);
+      netCounts.set(net, (netCounts.get(net) ?? 0) + 1);
+      if (net === "solana") solRows.push(r);
+    }
+    c.networks = [...netCounts.entries()]
+      .sort((a, b) => (a[0] === "solana" ? -1 : b[0] === "solana" ? 1 : b[1] - a[1] || a[0].localeCompare(b[0])))
+      .map(([k]) => k);
+    if (solRows.length > 0) {
+      c.solana = {
+        audits: solRows.length,
+        entryHeld: solRows.filter((r) => r.entry === "TRUE").length,
+        entrySettled: solRows.filter((r) => r.entry !== "UNVERIFIABLE").length,
+        peakHeld: solRows.filter((r) => r.peak === "TRUE").length,
+        peakSettled: solRows.filter((r) => r.peak !== "UNVERIFIABLE").length,
+        medianClaimedMultiple: median(solRows.flatMap((r) => (r.claimedMultiple !== null ? [r.claimedMultiple] : []))),
+        medianHoldMultiple: median(solRows.flatMap((r) => (r.holdMultiple !== null ? [r.holdMultiple] : []))),
+        holdersDown: solRows.filter((r) => r.holdMultiple !== null && r.holdMultiple < 1).length,
+      };
+    }
     return c;
   });
   cards.sort((a, b) => b.audits - a.audits || a.caller.localeCompare(b.caller));
@@ -227,7 +329,7 @@ export function buildCallerBoard(refs: CallRef[], withdrawnIds: Set<string>): Ca
 
 export function buildCallSummary(refs: CallRef[], withdrawnIds: Set<string>): CallSummary {
   const sum: CallSummary = {
-    audits: 0, callers: 0, entrySettled: 0, entryHeld: 0, entryClaimedTooLow: 0, entryUnverifiable: 0,
+    audits: 0, callers: 0, solanaAudits: 0, entrySettled: 0, entryHeld: 0, entryClaimedTooLow: 0, entryUnverifiable: 0,
     peakSettled: 0, peakHeld: 0, medianClaimedMultiple: null, medianMeasuredPeakMultiple: null,
     medianHoldMultiple: null, holdKnown: 0, holdersDown: 0, firstCallAt: null, lastCallAt: null,
     firstBragAt: null, lastBragAt: null,
@@ -238,6 +340,7 @@ export function buildCallSummary(refs: CallRef[], withdrawnIds: Set<string>): Ca
   const hold: number[] = [];
   for (const r of liveRefs(refs, withdrawnIds)) {
     sum.audits += 1;
+    if (networkOfCallRef(r) === "solana") sum.solanaAudits = (sum.solanaAudits ?? 0) + 1;
     callers.add(r.caller.toLowerCase());
     if (r.entry === "UNVERIFIABLE") sum.entryUnverifiable += 1;
     else {

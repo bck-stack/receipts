@@ -82,4 +82,96 @@ describe("channel report card", () => {
     expect(html).not.toContain('href="/r/w4"');
     expect(renderAutonomousBandHtml({ recentWatch: [], channelTotals: null, nowMs: Date.now() })).toBe("");
   });
+
+  it("deduplicates Latest receipts against the autonomous watch band and falls back to empty state when no others remain", () => {
+    const withMore = renderHomePage({
+      recent: [bundles[1], bundles[2], bundles[0], bundles[4]],
+      recentWatch: [bundles[1], bundles[2], bundles[0]],
+      nowMs: Date.parse("2026-12-09T04:15:00Z"),
+    });
+    const latestStart = withMore.indexOf('aria-labelledby="latest-h"');
+    expect(latestStart).toBeGreaterThan(-1);
+    const latestHtml = withMore.slice(latestStart, withMore.indexOf("</section>", latestStart));
+    expect(latestHtml).not.toContain('href="/r/w2"');
+    expect(latestHtml).not.toContain('href="/r/w3"');
+    expect(latestHtml).not.toContain('href="/r/w1"');
+    expect(latestHtml).toContain('href="/r/w5"');
+
+    const noneLeft = renderHomePage({
+      recent: [bundles[1], bundles[2], bundles[0]],
+      recentWatch: [bundles[1], bundles[2], bundles[0]],
+      nowMs: Date.parse("2026-12-09T04:15:00Z"),
+    });
+    const emptyStart = noneLeft.indexOf('aria-labelledby="latest-h"');
+    expect(emptyStart).toBeGreaterThan(-1);
+    const emptyHtml = noneLeft.slice(emptyStart, noneLeft.indexOf("</section>", emptyStart));
+    expect(emptyHtml).toContain("The latest checks are the automatic ones above");
+  });
+
+  it("wraps the For agents curl block cleanly instead of white-space:pre overflow", () => {
+    const html = renderHomePage({ origin: "https://receipts-check.vercel.app" });
+    const agentsStart = html.indexOf('aria-labelledby="agents-h"');
+    const agentsHtml = html.slice(agentsStart, html.indexOf("</section>", agentsStart));
+    expect(agentsHtml).toContain("white-space:pre-wrap");
+    expect(agentsHtml).toContain("word-break:break-all");
+    expect(agentsHtml).not.toContain("white-space:pre;");
+  });
+
+  it("derives network tags for call audits, exposes Solana counts and filter on /channels, and tags autonomous checks", () => {
+    const solAudit = {
+      id: "ca1",
+      createdAt: "2026-12-10T01:00:00Z",
+      inputPost: "https://t.me/SolCaller/10 \n\nCall audit of https://t.me/spydefi/1:\n\nOriginal call, 2026-12-09T01:00:00Z:\nbuy pump.fun",
+      token: {
+        address: "So11111111111111111111111111111111111111112",
+        symbol: "SOLT",
+        name: "Sol Token",
+        coingeckoCoinId: null,
+        resolutionNote: "solana pool Pool1 (1 pool checked)",
+      },
+      verdicts: [
+        { claim: { type: "call_entry_mcap", value: 100000 }, verdict: "TRUE", metrics: { claimedMultiple: 5, holdMultiple: 0.5, achievedAt: 1765328400 } },
+        { claim: { type: "call_peak_mcap", value: 500000 }, verdict: "TRUE", metrics: { claimedMultiple: 5, holdMultiple: 0.5, achievedAt: 1765328400 } },
+      ],
+      sources: [{ url: "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/tokens/So11111111111111111111111111111111111111112" }],
+      seal: { signature: null, network: "unsealed", memo: "", explorerUrl: null },
+    } as unknown as EvidenceBundle;
+    const bscAudit = {
+      id: "ca2",
+      createdAt: "2026-12-10T02:00:00Z",
+      inputPost: "https://t.me/BscCaller/20 \n\nCall audit of https://t.me/spydefi/2:\n\nOriginal call, 2026-12-09T02:00:00Z:\nbuy on bsc",
+      token: {
+        address: "0x1234567890abcdef1234567890abcdef12345678",
+        symbol: "BSCT",
+        name: "Bsc Token",
+        coingeckoCoinId: null,
+        resolutionNote: "bsc pool 0xpool (1 pool checked)",
+      },
+      verdicts: [
+        { claim: { type: "call_entry_mcap", value: 100000 }, verdict: "TRUE", metrics: { claimedMultiple: 4, holdMultiple: 0.2, achievedAt: 1765332000 } },
+        { claim: { type: "call_peak_mcap", value: 400000 }, verdict: "TRUE", metrics: { claimedMultiple: 4, holdMultiple: 0.2, achievedAt: 1765332000 } },
+      ],
+      sources: [{ url: "https://pro-api.coingecko.com/api/v3/onchain/networks/bsc/tokens/0x1234567890abcdef1234567890abcdef12345678" }],
+      seal: { signature: null, network: "unsealed", memo: "", explorerUrl: null },
+    } as unknown as EvidenceBundle;
+
+    const card = buildScorecard([solAudit, bscAudit], new Set(), Date.parse("2026-12-10T03:00:00Z"));
+    expect(card.totalAudits).toBe(2);
+    expect(card.callSummary?.solanaAudits).toBe(1);
+    const html = renderChannelsPage(card);
+    expect(html).toContain("1 of 2 audits are Solana tokens");
+    expect(html).toContain("All networks");
+    expect(html).toContain("Solana only");
+    expect(html).toContain("Solana");
+    expect(html).toContain("BSC");
+
+    const bandHtml = renderAutonomousBandHtml({
+      recentWatch: [solAudit, bscAudit],
+      channelTotals: null,
+      nowMs: Date.parse("2026-12-10T03:00:00Z"),
+    });
+    expect(bandHtml).toContain("net-pill");
+    expect(bandHtml).toContain("Solana");
+    expect(bandHtml).toContain("BSC");
+  });
 });
